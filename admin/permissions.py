@@ -66,11 +66,12 @@ def is_administrador():
 
 
 def tem_acesso_dashboard():
-    """Dashboard geral e tela de Leads — administrador e recepção, que no
-    dia a dia também precisam acompanhar leads e o resumo financeiro
-    (Contas a Pagar/Receber continuam fora, são cadastros estratégicos à
-    parte — ver _ADMIN_ONLY_ENDPOINTS em admin/__init__.py)."""
-    return current_perfil() in ('administrador', 'recepcao')
+    """Dashboard geral e tela de Leads — administrador, recepção e
+    atendente, que no dia a dia também precisam acompanhar leads e o
+    resumo financeiro (Contas a Pagar/Receber continuam fora, são
+    cadastros estratégicos à parte — ver _ADMIN_ONLY_ENDPOINTS em
+    admin/__init__.py)."""
+    return current_perfil() in ('administrador', 'recepcao', 'atendente')
 
 
 def financeiro_pode_acessar(c=None):

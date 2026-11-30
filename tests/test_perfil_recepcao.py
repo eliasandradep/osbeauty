@@ -2,7 +2,8 @@
 'recepcao') ganha acesso às telas de catálogo (mesmo critério do atendente)
 e também ao Dashboard, Leads e ao resumo Financeiro — precisa acompanhar
 isso no dia a dia (ver tem_acesso_dashboard() em admin/permissions.py).
-Continua fora de Usuários, Configurações, Contas a Pagar/Receber e
+'atendente' ganha a mesma liberação de Dashboard/Leads (ver testes mais
+abaixo). Continua fora de Usuários, Configurações, Contas a Pagar/Receber e
 Integrações — cadastros estratégicos. Exclusão nas telas de catálogo
 continua restrita a administrador."""
 from models import db, User, Categoria
@@ -67,9 +68,9 @@ def test_recepcao_ve_links_de_dashboard_e_leads_no_menu(client):
     assert 'href="/admin/leads"' in html
 
 
-def test_outros_perfis_continuam_sem_acesso_ao_dashboard(client):
-    """Atendente (agenda 'all', mas não é recepção) continua sem Dashboard/
-    Leads — a liberação é específica pro perfil recepção."""
+def test_atendente_tambem_acessa_dashboard_e_leads(client):
+    """Atendente (agenda 'all') também acompanha leads e o dashboard geral —
+    mesma liberação dada à recepção."""
     empresa = make_empresa()
     from models import Profissional
     prof = Profissional(nome='Atendente', empresa_id=empresa.id, perfil_acesso='atendente')
@@ -84,7 +85,29 @@ def test_outros_perfis_continuam_sem_acesso_ao_dashboard(client):
 
     for url in ('/admin/dashboard', '/admin/leads'):
         resp = client.get(url)
-        assert resp.status_code == 403, f'{url} deveria ser 403 pra atendente, veio {resp.status_code}'
+        assert resp.status_code == 200, f'{url} deveria ser 200 pro atendente, veio {resp.status_code}'
+
+
+def test_perfis_sem_acesso_ao_dashboard_continuam_bloqueados(client):
+    """'profissional' e 'leitura' continuam fora do Dashboard/Leads — a
+    liberação é só pra administrador, recepção e atendente."""
+    empresa = make_empresa()
+    from models import Profissional
+    for perfil in ('profissional', 'leitura'):
+        prof = Profissional(nome=f'User {perfil}', empresa_id=empresa.id, perfil_acesso=perfil)
+        db.session.add(prof)
+        db.session.commit()
+        user = User(name=perfil, username=f'{perfil}{empresa.id}', email=f'{perfil}{empresa.id}@teste.com',
+                    empresa_id=empresa.id, role='profissional', profissional_id=prof.id)
+        user.set_password('senha123')
+        db.session.add(user)
+        db.session.commit()
+        client.post('/admin/login', data={'email': user.email, 'password': 'senha123'}, follow_redirects=True)
+
+        for url in ('/admin/dashboard', '/admin/leads'):
+            resp = client.get(url)
+            assert resp.status_code == 403, f'{url} deveria ser 403 pro perfil {perfil}, veio {resp.status_code}'
+        client.get('/admin/logout')
 
 
 def test_recepcao_nao_exclui_categoria(client):

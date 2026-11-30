@@ -60,8 +60,8 @@ _ADMIN_ONLY_ENDPOINTS = frozenset({
     'campanhas', 'atendimento_ia',
 })
 
-# Endpoints liberados pra administrador E recepção — recepção também precisa
-# acompanhar leads e o resumo financeiro no dia a dia (ver
+# Endpoints liberados pra administrador, recepção e atendente — ambos
+# também precisam acompanhar leads e o resumo financeiro no dia a dia (ver
 # tem_acesso_dashboard() em permissions.py). Contas a Pagar/Receber
 # continuam só pra administrador, em _ADMIN_ONLY_ENDPOINTS.
 _ADMIN_OU_RECEPCAO_ENDPOINTS = frozenset({
