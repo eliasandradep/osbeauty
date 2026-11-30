@@ -70,6 +70,9 @@
           {% if perm.bloqueios %}
           <a href="{{ url_for('admin.agenda_bloqueios') }}" class="snav-sub {% if ep == 'admin.agenda_bloqueios' %}active{% endif %}">Bloqueios</a>
           {% endif %}
+          {% if perm.admin %}
+          <a href="{{ url_for('admin.agenda_historico') }}" class="snav-sub {% if ep == 'admin.agenda_historico' %}active{% endif %}">Histórico</a>
+          {% endif %}
         </div>
       </div>
 
@@ -276,14 +279,12 @@
           <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" style="margin-left:.25rem"><polyline points="6 9 12 15 18 9"/></svg>
         </button>
         <div class="criar-menu" id="criarMenu">
-          {% if perm.agenda != 'own_ro' %}
           <a href="{{ url_for('admin.agenda') }}" class="criar-item" id="criarAgendamento">
             <svg class="criar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
             </svg>
             Novo Agendamento
           </a>
-          {% endif %}
           {% if perm.bloqueios %}
           <a href="{{ url_for('admin.agenda_bloqueios') }}" class="criar-item">
             <svg class="criar-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">

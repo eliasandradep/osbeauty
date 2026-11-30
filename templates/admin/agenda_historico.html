@@ -1,0 +1,140 @@
+{% extends 'admin/base.html' %}
+{% block title %}Histórico da Agenda{% endblock %}
+{% block page_title %}Agenda / Histórico de alterações{% endblock %}
+
+{% block content %}
+
+<!-- Filtros -->
+<div class="card" style="padding:1rem 1.2rem;margin-bottom:1rem">
+  <form method="GET" style="display:flex;flex-wrap:wrap;gap:.7rem;align-items:flex-end">
+    <div class="form-group" style="margin:0">
+      <label style="font-size:.8rem">De</label>
+      <input type="date" name="dt_ini" value="{{ dt_ini }}" />
+    </div>
+    <div class="form-group" style="margin:0">
+      <label style="font-size:.8rem">Até</label>
+      <input type="date" name="dt_fim" value="{{ dt_fim }}" />
+    </div>
+    <div class="form-group" style="margin:0">
+      <label style="font-size:.8rem">Ação</label>
+      <select name="acao">
+        <option value="" {% if acao_f == '' %}selected{% endif %}>Todas</option>
+        {% for key, label in acoes %}
+        <option value="{{ key }}" {% if acao_f == key %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-group" style="margin:0">
+      <label style="font-size:.8rem">Usuário</label>
+      <select name="usuario_id">
+        <option value="">Todos</option>
+        {% for u in usuarios %}
+        <option value="{{ u.id }}" {% if usuario_id_f == u.id|string %}selected{% endif %}>{{ u.name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <input type="hidden" name="per_page" value="{{ per_page }}" />
+    <div style="display:flex;gap:.5rem">
+      <button type="submit" class="btn-primary">Buscar</button>
+      <a href="{{ url_for('admin.agenda_historico') }}" class="btn-secondary">Limpar</a>
+    </div>
+  </form>
+</div>
+
+{% set pg_args = {'dt_ini': dt_ini, 'dt_fim': dt_fim, 'acao': acao_f, 'usuario_id': usuario_id_f, 'per_page': per_page} %}
+{% macro paginacao_nav() %}
+<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem">
+  <p style="font-size:.78rem;color:var(--text-muted);margin:0">
+    {% if pagination.total %}
+    Exibindo {{ (pagination.page - 1) * per_page + 1 }}–{{ (pagination.page - 1) * per_page + historicos|length }}
+    de {{ pagination.total }} registro(s)
+    {% else %}0 registro(s){% endif %}
+  </p>
+  <div style="display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
+    <form method="GET" style="display:flex;align-items:center;gap:.35rem">
+      <input type="hidden" name="dt_ini" value="{{ dt_ini }}" />
+      <input type="hidden" name="dt_fim" value="{{ dt_fim }}" />
+      <input type="hidden" name="acao" value="{{ acao_f }}" />
+      <input type="hidden" name="usuario_id" value="{{ usuario_id_f }}" />
+      <label style="font-size:.78rem;color:var(--text-muted)">Por página</label>
+      <select name="per_page" onchange="this.form.submit()">
+        {% for opt in per_page_options %}
+        <option value="{{ opt }}" {% if per_page == opt %}selected{% endif %}>{{ opt }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    {% if pagination.pages > 1 %}
+    <nav style="display:flex;align-items:center;gap:.25rem;flex-wrap:wrap">
+      {% if pagination.has_prev %}
+      <a href="{{ url_for('admin.agenda_historico', page=pagination.prev_num, **pg_args) }}"
+         class="btn-secondary" style="padding:.22rem .55rem;font-size:.78rem">‹</a>
+      {% endif %}
+      {% for pg in pagination.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+        {% if pg %}
+          {% if pg == pagination.page %}
+          <span style="padding:.22rem .55rem;font-size:.78rem;font-weight:600;background:var(--gold);color:#fff;border-radius:4px">{{ pg }}</span>
+          {% else %}
+          <a href="{{ url_for('admin.agenda_historico', page=pg, **pg_args) }}"
+             class="btn-secondary" style="padding:.22rem .55rem;font-size:.78rem">{{ pg }}</a>
+          {% endif %}
+        {% else %}
+          <span style="font-size:.78rem;color:var(--text-muted);padding:0 .1rem">…</span>
+        {% endif %}
+      {% endfor %}
+      {% if pagination.has_next %}
+      <a href="{{ url_for('admin.agenda_historico', page=pagination.next_num, **pg_args) }}"
+         class="btn-secondary" style="padding:.22rem .55rem;font-size:.78rem">›</a>
+      {% endif %}
+    </nav>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
+
+{{ paginacao_nav() }}
+
+<!-- Listagem -->
+<div class="card" style="padding:0;overflow:hidden;margin-top:.6rem">
+  {% if historicos %}
+  <div style="overflow-x:auto">
+  <table class="admin-table">
+    <thead>
+      <tr>
+        <th>Quando</th>
+        <th>Ação</th>
+        <th>Cliente</th>
+        <th>Descrição</th>
+        <th>Usuário</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in historicos %}
+      <tr>
+        <td style="white-space:nowrap">{{ h.criado_em.strftime('%d/%m/%Y %H:%M') }}</td>
+        <td>
+          {% if h.acao == 'criado' %}
+          <span class="badge badge-success">Criado</span>
+          {% elif h.acao == 'editado' %}
+          <span class="badge badge-warning">Editado</span>
+          {% elif h.acao == 'status' %}
+          <span class="badge" style="background:#3498db;color:#fff">Status</span>
+          {% else %}
+          <span class="badge" style="background:#e74c3c;color:#fff">Excluído</span>
+          {% endif %}
+        </td>
+        <td>{{ h.cliente_nome or '—' }}</td>
+        <td style="font-size:.85rem">{{ h.descricao or '—' }}</td>
+        <td>{{ h.usuario_nome or '—' }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <p class="empty-state" style="padding:2rem">Nenhuma alteração registrada ainda.</p>
+  {% endif %}
+</div>
+
+<div style="margin-top:.6rem">{{ paginacao_nav() }}</div>
+
+{% endblock %}

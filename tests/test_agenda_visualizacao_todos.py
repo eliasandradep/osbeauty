@@ -1,11 +1,12 @@
-"""Visualização da agenda (grid web/mobile via /admin/agenda/dados, e a
-tela de Listagem) é liberada pra qualquer perfil ver qualquer profissional
-— só CRIAR/EDITAR um agendamento continua restrito por agenda_scope()
-(ver tests/test_agenda_interna_ignora_expediente.py e outros, que cobrem
-esse lado sem mudança nenhuma aqui)."""
+"""Visualização e alteração da agenda (grid web/mobile via
+/admin/agenda/dados, Listagem, criar/editar/excluir/mudar status) são
+liberadas pra qualquer perfil ver e mexer na agenda de qualquer
+profissional, inclusive 'leitura' — agenda_scope() não restringe mais essas
+ações. Em troca, toda alteração fica registrada em AgendamentoHistorico
+(ver tests/test_agenda_historico.py) pra identificar quem fez o quê."""
 from datetime import date, time, timedelta
 
-from models import db, User, Profissional, Servico, Agendamento
+from models import db, User, Profissional, Servico, Agendamento, AgendamentoHistorico
 from tests.conftest import make_empresa
 
 
@@ -92,63 +93,84 @@ def test_perfil_profissional_ve_agendamento_de_outro_na_listagem(client):
     assert 'Cliente da B' in body  # antes era filtrado pra só a própria profissional
 
 
-def test_criacao_de_agendamento_continua_restrita_a_propria_agenda(client):
-    """Confirma que a mudança foi só na visualização — criar continua
-    restrito pra perfil 'profissional' (scope 'own'), igual sempre foi."""
+def test_profissional_cria_agendamento_de_outra_profissional_e_fica_no_historico(client):
     empresa = make_empresa()
     prof_a, prof_b, ag_a, ag_b, dia = _dois_profissionais_com_agendamento(empresa)
-    _login_perfil(client, empresa, 'profissional', prof_a)
+    user_a = _login_perfil(client, empresa, 'profissional', prof_a)
 
     resp = client.post('/admin/agenda/novo', data={
         'data': dia.isoformat(), 'hora_inicio': '15:00', 'profissional_id': str(prof_b.id),
-        'nome_cliente': 'Tentativa Indevida', 'servico_id': str(Servico.query.first().id),
+        'nome_cliente': 'Agendado Por A', 'servico_id': str(Servico.query.first().id),
     }, follow_redirects=True)
     assert resp.status_code == 200
-    assert 'Atendente' in resp.get_data(as_text=True)  # mensagem explicando a regra, não 403 genérico
-    assert Agendamento.query.filter_by(nome_cliente='Tentativa Indevida').first() is None
+    novo = Agendamento.query.filter_by(nome_cliente='Agendado Por A').first()
+    assert novo is not None
+    assert novo.profissional_id == prof_b.id
+
+    h = (AgendamentoHistorico.query.filter_by(agendamento_id=novo.id, acao='criado', empresa_id=empresa.id)
+         .order_by(AgendamentoHistorico.id.desc()).first())
+    assert h is not None
+    assert h.usuario_nome == user_a.name
+    assert 'Agendado Por A' in h.descricao
 
 
-def test_edicao_de_agendamento_de_outro_profissional_mostra_mensagem_explicativa(client):
+def test_profissional_edita_agendamento_de_outra_profissional_e_fica_no_historico(client):
     empresa = make_empresa()
     prof_a, prof_b, ag_a, ag_b, dia = _dois_profissionais_com_agendamento(empresa)
-    _login_perfil(client, empresa, 'profissional', prof_a)
+    user_a = _login_perfil(client, empresa, 'profissional', prof_a)
 
     resp = client.post(f'/admin/agenda/{ag_b.id}/editar', data={
         'data': dia.isoformat(), 'hora_inicio': '16:00', 'profissional_id': str(prof_b.id),
         'nome_cliente': 'Nome Alterado', 'servico_id': str(Servico.query.first().id),
     }, follow_redirects=True)
     assert resp.status_code == 200
-    assert 'Atendente' in resp.get_data(as_text=True)
     db.session.refresh(ag_b)
-    assert ag_b.nome_cliente == 'Cliente da B'  # não foi alterado
+    assert ag_b.nome_cliente == 'Nome Alterado'
+
+    h = (AgendamentoHistorico.query.filter_by(agendamento_id=ag_b.id, acao='editado', empresa_id=empresa.id)
+         .order_by(AgendamentoHistorico.id.desc()).first())
+    assert h is not None
+    assert h.usuario_nome == user_a.name
+    assert 'Cliente da B → Nome Alterado' in h.descricao
+    assert '16:00' in h.descricao
 
 
-def test_exclusao_de_agendamento_de_outro_profissional_mostra_mensagem_explicativa(client):
+def test_profissional_exclui_agendamento_de_outra_profissional_e_fica_no_historico(client):
     empresa = make_empresa()
     prof_a, prof_b, ag_a, ag_b, dia = _dois_profissionais_com_agendamento(empresa)
-    _login_perfil(client, empresa, 'profissional', prof_a)
+    user_a = _login_perfil(client, empresa, 'profissional', prof_a)
+    ag_b_id = ag_b.id
 
-    resp = client.post(f'/admin/agenda/{ag_b.id}/excluir', follow_redirects=True)
+    resp = client.post(f'/admin/agenda/{ag_b_id}/excluir', follow_redirects=True)
     assert resp.status_code == 200
-    assert 'Atendente' in resp.get_data(as_text=True)
-    assert db.session.get(Agendamento, ag_b.id) is not None  # não foi excluído
+    assert db.session.get(Agendamento, ag_b_id) is None
+
+    h = (AgendamentoHistorico.query.filter_by(agendamento_id=ag_b_id, acao='excluido', empresa_id=empresa.id)
+         .order_by(AgendamentoHistorico.id.desc()).first())
+    assert h is not None
+    assert h.usuario_nome == user_a.name
+    assert 'Cliente da B' in h.descricao
 
 
-def test_status_de_agendamento_de_outro_profissional_retorna_json_com_mensagem(client):
+def test_profissional_muda_status_de_agendamento_de_outra_profissional_e_fica_no_historico(client):
     empresa = make_empresa()
     prof_a, prof_b, ag_a, ag_b, dia = _dois_profissionais_com_agendamento(empresa)
-    _login_perfil(client, empresa, 'profissional', prof_a)
+    user_a = _login_perfil(client, empresa, 'profissional', prof_a)
 
     resp = client.post(f'/admin/agenda/{ag_b.id}/status', json={'status': 'concluido'})
-    assert resp.status_code == 403
-    body = resp.get_json()
-    assert body['ok'] is False
-    assert 'Atendente' in body['message']
+    assert resp.status_code == 200
+    assert resp.get_json()['ok'] is True
     db.session.refresh(ag_b)
-    assert ag_b.status == 'agendado'  # não foi alterado
+    assert ag_b.status == 'concluido'
+
+    h = (AgendamentoHistorico.query.filter_by(agendamento_id=ag_b.id, acao='status', empresa_id=empresa.id)
+         .order_by(AgendamentoHistorico.id.desc()).first())
+    assert h is not None
+    assert h.usuario_nome == user_a.name
+    assert 'concluído' in h.descricao.lower() or 'Concluído' in h.descricao
 
 
-def test_perfil_leitura_recebe_mensagem_explicativa_ao_tentar_criar(client):
+def test_perfil_leitura_tambem_pode_criar_editar_e_excluir_agendamento(client):
     empresa = make_empresa()
     prof_a, prof_b, ag_a, ag_b, dia = _dois_profissionais_com_agendamento(empresa)
     prof_a.perfil_acesso = 'leitura'
@@ -157,8 +179,20 @@ def test_perfil_leitura_recebe_mensagem_explicativa_ao_tentar_criar(client):
 
     resp = client.post('/admin/agenda/novo', data={
         'data': dia.isoformat(), 'hora_inicio': '17:00', 'profissional_id': str(prof_a.id),
-        'nome_cliente': 'Tentativa Leitura', 'servico_id': str(Servico.query.first().id),
+        'nome_cliente': 'Criado Por Leitura', 'servico_id': str(Servico.query.first().id),
     }, follow_redirects=True)
     assert resp.status_code == 200
-    assert 'somente leitura' in resp.get_data(as_text=True).lower()
-    assert Agendamento.query.filter_by(nome_cliente='Tentativa Leitura').first() is None
+    novo = Agendamento.query.filter_by(nome_cliente='Criado Por Leitura').first()
+    assert novo is not None
+
+    resp = client.post(f'/admin/agenda/{novo.id}/editar', data={
+        'data': dia.isoformat(), 'hora_inicio': '17:30', 'profissional_id': str(prof_a.id),
+        'nome_cliente': 'Editado Por Leitura', 'servico_id': str(Servico.query.first().id),
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    db.session.refresh(novo)
+    assert novo.nome_cliente == 'Editado Por Leitura'
+
+    resp = client.post(f'/admin/agenda/{novo.id}/excluir', follow_redirects=True)
+    assert resp.status_code == 200
+    assert db.session.get(Agendamento, novo.id) is None

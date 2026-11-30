@@ -688,6 +688,29 @@ class Agendamento(db.Model):
         return (dt + timedelta(minutes=self.duracao_min)).time()
 
 
+class AgendamentoHistorico(db.Model):
+    """Registro de quem criou/editou/excluiu um agendamento ou mudou seu
+    status — qualquer perfil pode mexer na agenda de qualquer profissional
+    (ver agenda_scope() em admin/permissions.py), então este histórico é o
+    jeito de rastrear quem fez cada alteração. `agendamento_id` não é FK
+    (sem ON DELETE CASCADE) de propósito: o registro de exclusão precisa
+    sobreviver ao próprio agendamento sumir da tabela `agendamentos`;
+    `cliente_nome`/`usuario_nome` são fotografias do nome no momento da
+    ação, pra continuar legível mesmo que o agendamento seja excluído ou o
+    usuário/profissional seja removido depois."""
+    __tablename__ = 'agendamento_historicos'
+    id             = db.Column(db.Integer, primary_key=True)
+    empresa_id     = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=True)
+    agendamento_id = db.Column(db.Integer, nullable=False)
+    cliente_nome   = db.Column(db.String(100))
+    data_agendamento = db.Column(db.Date, nullable=True)
+    acao           = db.Column(db.String(20), nullable=False)  # criado | editado | excluido | status
+    descricao      = db.Column(db.Text)
+    usuario_id     = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    usuario_nome   = db.Column(db.String(100))
+    criado_em      = db.Column(db.DateTime, default=datetime.utcnow)
+
+
 class BloqueioAgenda(db.Model):
     __tablename__ = 'bloqueios_agenda'
     id              = db.Column(db.Integer, primary_key=True)

@@ -15,11 +15,11 @@ from .tenant import tq, get_setting, save_setting, BASE_DOMAIN
 from .auth import require_role
 from .permissions import (agenda_scope, comissoes_scope, financeiro_scope,
                            financeiro_pode_acessar, current_profissional, is_administrador,
-                           bloqueios_pode_gerenciar, current_perfil, tem_acesso_dashboard)
+                           bloqueios_pode_gerenciar, tem_acesso_dashboard)
 from models import (db, User, Lead, Setting, PageView, ROLES,
                     Cliente, AnamneseCapilar, AnamneseCorporal,
                     Categoria, Unidade, Profissional, Servico,
-                    Agendamento, BloqueioAgenda, ComissaoProfissional,
+                    Agendamento, AgendamentoHistorico, BloqueioAgenda, ComissaoProfissional,
                     Expediente, ExpedienteDia, Comanda, ComandaItem, PagamentoComanda,
                     Pacote, PacoteItem, VendaPacote, VendaPacoteItem,
                     EscalaProfissionalUnidade, RecebimentoCliente,
@@ -2500,17 +2500,18 @@ def agenda_listagem():
     from datetime import date, timedelta
 
     if request.method == 'POST':
-        if agenda_scope() == 'own_ro':
-            abort(403)
+        # Qualquer perfil autenticado pode excluir qualquer agendamento
+        # listado aqui — ver AgendamentoHistorico (uma linha por agendamento
+        # excluído, pra manter o registro de quem fez a exclusão em massa).
         ids = request.form.getlist('ids')
         if ids:
-            q_del = tq(Agendamento).filter(Agendamento.id.in_(
+            alvo = tq(Agendamento).filter(Agendamento.id.in_(
                 [int(i) for i in ids if i.isdigit()]
-            ))
-            if agenda_scope() == 'own':
-                prof = current_profissional()
-                q_del = q_del.filter(Agendamento.profissional_id == (prof.id if prof else -1))
-            n_del = q_del.delete(synchronize_session=False)
+            )).all()
+            for a in alvo:
+                _registrar_historico_agendamento(a.id, a.nome_cliente, a.data, 'excluido', _descricao_snapshot(a))
+                db.session.delete(a)
+            n_del = len(alvo)
             db.session.commit()
             flash(f'{n_del} agendamento(s) removido(s).', 'success')
         return redirect(url_for('admin.agenda_listagem',
@@ -2725,10 +2726,10 @@ def agenda_dados():
     if data_fim < data_sel:
         data_fim = data_sel
 
-    # Visualização da agenda é liberada pra qualquer perfil ver qualquer
-    # profissional (web e mobile usam este mesmo endpoint) — só CRIAR/EDITAR
-    # um agendamento continua restrito por agenda_scope() (ver agenda_novo/
-    # agenda_editar), a visualização em si não.
+    # Visualização e edição da agenda são liberadas pra qualquer perfil, em
+    # qualquer profissional (web e mobile usam este mesmo endpoint) — ver
+    # AgendamentoHistorico (agenda_novo/agenda_editar/agenda_excluir/
+    # agenda_status) pra quem precisa identificar quem alterou o quê.
     ags_q = tq(Agendamento).filter(Agendamento.data >= data_sel, Agendamento.data <= data_fim)
     ags = ags_q.order_by(Agendamento.data, Agendamento.hora_inicio).all()
     bls = tq(BloqueioAgenda).filter(
@@ -2878,6 +2879,62 @@ def _build_agendamento(a):
     return a, data_str
 
 
+# ── Histórico de alterações da agenda ───────────────────────────────────────
+# Qualquer perfil pode criar/editar/excluir/mudar status de qualquer
+# agendamento (ver agenda_novo/agenda_editar/agenda_excluir/agenda_status
+# logo abaixo — não há mais restrição por agenda_scope() nessas ações, só na
+# visualização da agenda, que já era livre). Em troca, toda alteração grava
+# uma linha em AgendamentoHistorico pra sempre dar pra saber quem fez o quê.
+
+_LABELS_HISTORICO_AGENDAMENTO = {
+    'cliente': 'Cliente', 'profissional': 'Profissional', 'data': 'Data',
+    'hora': 'Horário', 'servicos': 'Serviço(s)', 'status': 'Status',
+}
+
+
+def _snapshot_agendamento(a):
+    """Resumo legível dos principais campos de um agendamento, usado pra
+    montar a descrição gravada no histórico."""
+    prof = db.session.get(Profissional, a.profissional_id) if a.profissional_id else None
+    servicos = ', '.join(s.nome for s in (a.servicos_lista or [])) or (a.servico.nome if a.servico else '—')
+    return {
+        'cliente':       a.nome_cliente or '—',
+        'profissional':  prof.nome if prof else '—',
+        'data':          a.data.strftime('%d/%m/%Y') if a.data else '—',
+        'hora':          a.hora_inicio.strftime('%H:%M') if a.hora_inicio else '—',
+        'servicos':      servicos,
+        'status':        dict(AGENDAMENTO_STATUS).get(a.status, a.status),
+    }
+
+
+def _descricao_snapshot(a):
+    s = _snapshot_agendamento(a)
+    return (f"Cliente: {s['cliente']} · Profissional: {s['profissional']} · "
+            f"{s['data']} {s['hora']} · Serviço(s): {s['servicos']}")
+
+
+def _descricao_diferencas(antes, depois):
+    """Compara dois snapshots de _snapshot_agendamento e descreve só os
+    campos que realmente mudaram, pra não poluir o histórico com
+    "Profissional: Fulana → Fulana" quando nada daquele campo mudou."""
+    mudancas = [f'{_LABELS_HISTORICO_AGENDAMENTO[k]}: {antes[k]} → {depois[k]}'
+                for k in _LABELS_HISTORICO_AGENDAMENTO if antes.get(k) != depois.get(k)]
+    return ' · '.join(mudancas) if mudancas else 'Nenhum campo alterado'
+
+
+def _registrar_historico_agendamento(agendamento_id, cliente_nome, data_agendamento, acao, descricao):
+    db.session.add(AgendamentoHistorico(
+        empresa_id=g.get('empresa_id'),
+        agendamento_id=agendamento_id,
+        cliente_nome=cliente_nome,
+        data_agendamento=data_agendamento,
+        acao=acao,
+        descricao=descricao,
+        usuario_id=current_user.id if current_user.is_authenticated else None,
+        usuario_nome=current_user.name if current_user.is_authenticated else None,
+    ))
+
+
 def _find_expediente_conflict(profissional_id, data, hora_inicio, duracao_min):
     """Retorna mensagem de erro se o horário está fora do expediente do profissional, ou None."""
     from datetime import timedelta, datetime as _dt
@@ -2944,31 +3001,15 @@ def _find_bloqueio_conflict(profissional_id, data, hora_inicio, duracao_min, exc
 
 
 def _pode_encaixar_agendamento():
-    """Qualquer perfil interno (administrador/atendente/profissional/
-    recepção/pessoal) pode criar um agendamento sobreposto a outro já
-    existente pra mesma profissional ("encaixe", ex: cliente em pausa de
-    produto químico enquanto a profissional atende outra) — só o
-    agendamento online (cliente externo, sem login) nunca pode; essa regra
-    não passa por aqui, é outro caminho de código (public/availability.py)
-    que sempre bloqueia, sem exceção. 'leitura' nem chega a esta função —
-    já é barrado antes por não poder criar agendamento nenhum."""
-    return current_perfil() != 'leitura'
-
-
-def _redirect_agenda_sem_permissao(acao, data_str, outro_profissional):
-    """Em vez do 403 genérico (abort), explica a regra de negócio pro
-    usuário entender o que está acontecendo: perfil Profissional só mexe na
-    própria agenda; perfil leitura não mexe em agendamento nenhum. Pedido
-    do usuário depois de um caso real de confusão com uma atendente."""
-    if outro_profissional:
-        msg = (f'Seu perfil só permite {acao} agendamentos da sua própria agenda. Para '
-               f'{acao} o agendamento de outra profissional, peça a alguém com perfil '
-               'Atendente, Recepção ou Administrador.')
-    else:
-        msg = (f'Seu perfil de acesso (somente leitura) não permite {acao} agendamentos. '
-               'Fale com a administração se precisar de outro nível de acesso.')
-    flash(msg, 'error')
-    return redirect(url_for('admin.agenda', data=data_str))
+    """Qualquer perfil autenticado pode criar um agendamento sobreposto a
+    outro já existente pra mesma profissional ("encaixe", ex: cliente em
+    pausa de produto químico enquanto a profissional atende outra) — todo
+    perfil hoje pode criar/editar qualquer agendamento (ver
+    AgendamentoHistorico, que registra quem fez cada alteração), então não
+    há mais exceção aqui. Só o agendamento online (cliente externo, sem
+    login) nunca pode; essa regra não passa por aqui, é outro caminho de
+    código (public/availability.py) que sempre bloqueia, sem exceção."""
+    return True
 
 
 def _find_encaixe_bloqueado(profissional_id, data, hora_inicio, duracao_min, exclude_ag_id=None):
@@ -2991,9 +3032,9 @@ def _find_encaixe_bloqueado(profissional_id, data, hora_inicio, duracao_min, exc
 @admin_bp.route('/agenda/novo', methods=['POST'])
 @login_required
 def agenda_novo():
-    scope = agenda_scope()
-    if scope == 'own_ro':
-        return _redirect_agenda_sem_permissao('criar', request.form.get('data', ''), outro_profissional=False)
+    # Qualquer perfil autenticado pode criar agendamento pra qualquer
+    # profissional (ver AgendamentoHistorico abaixo, que registra quem fez
+    # o quê) — agenda_scope() não restringe mais essa ação.
     a, data_str = _build_agendamento(Agendamento())
     if a is None:
         return redirect(url_for('admin.agenda', data=data_str))
@@ -3001,11 +3042,6 @@ def agenda_novo():
     # nova (telefone sem correspondência cadastrada) — qualquer saída sem
     # salvar o agendamento precisa desfazer isso, senão a cliente fica
     # registrada mesmo sem o agendamento ter sido criado.
-    if scope == 'own':
-        prof = current_profissional()
-        if not prof or a.profissional_id != prof.id:
-            db.session.rollback()
-            return _redirect_agenda_sem_permissao('criar', data_str, outro_profissional=True)
     # Expediente (dias/horários de trabalho cadastrados) só restringe o
     # agendamento online — recepção e profissional podem agendar fora dele
     # pelo painel interno. Bloqueio manual e escala por unidade continuam
@@ -3027,6 +3063,8 @@ def agenda_novo():
         flash('Não é possível agendar: já existe um agendamento nesse horário pra essa profissional.', 'error')
         return redirect(url_for('admin.agenda', data=data_str))
     db.session.add(a)
+    db.session.flush()  # garante a.id pro histórico abaixo
+    _registrar_historico_agendamento(a.id, a.nome_cliente, a.data, 'criado', _descricao_snapshot(a))
     db.session.commit()
     flash('Agendamento criado com sucesso.', 'success')
     return redirect(url_for('admin.agenda', data=data_str))
@@ -3035,14 +3073,10 @@ def agenda_novo():
 @admin_bp.route('/agenda/<int:ag_id>/editar', methods=['POST'])
 @login_required
 def agenda_editar(ag_id):
-    scope = agenda_scope()
-    if scope == 'own_ro':
-        return _redirect_agenda_sem_permissao('editar', request.form.get('data', ''), outro_profissional=False)
+    # Qualquer perfil autenticado pode editar o agendamento de qualquer
+    # profissional (ver AgendamentoHistorico abaixo).
     a_orig = db.get_or_404(Agendamento, ag_id)
-    if scope == 'own':
-        prof = current_profissional()
-        if not prof or a_orig.profissional_id != prof.id:
-            return _redirect_agenda_sem_permissao('editar', a_orig.data.isoformat(), outro_profissional=True)
+    antes = _snapshot_agendamento(a_orig)
     orig_date = a_orig.data.isoformat()
     a, data_str = _build_agendamento(a_orig)
     if a is None:
@@ -3051,11 +3085,6 @@ def agenda_editar(ag_id):
     # nova (telefone sem correspondência cadastrada) além das mudanças em
     # `a` (mesmo objeto de `a_orig`) — qualquer saída sem salvar a edição
     # precisa desfazer os dois, senão algo fica persistido sem o commit.
-    if scope == 'own':
-        prof = current_profissional()
-        if not prof or a.profissional_id != prof.id:
-            db.session.rollback()
-            return _redirect_agenda_sem_permissao('editar', data_str, outro_profissional=True)
     # Expediente só restringe o agendamento online (ver comentário em
     # agenda_novo) — não barra edição feita pelo painel interno.
     if a.unidade_id:
@@ -3079,6 +3108,8 @@ def agenda_editar(ag_id):
         db.session.rollback()
         flash('Não é possível agendar: já existe um agendamento nesse horário pra essa profissional.', 'error')
         return redirect(url_for('admin.agenda', data=data_str))
+    depois = _snapshot_agendamento(a)
+    _registrar_historico_agendamento(a.id, a.nome_cliente, a.data, 'editado', _descricao_diferencas(antes, depois))
     db.session.commit()
     flash('Agendamento atualizado.', 'success')
     return redirect(url_for('admin.agenda', data=data_str))
@@ -3087,15 +3118,11 @@ def agenda_editar(ag_id):
 @admin_bp.route('/agenda/<int:ag_id>/excluir', methods=['POST'])
 @login_required
 def agenda_excluir(ag_id):
-    scope = agenda_scope()
-    if scope == 'own_ro':
-        return _redirect_agenda_sem_permissao('excluir', request.form.get('data', ''), outro_profissional=False)
+    # Qualquer perfil autenticado pode excluir o agendamento de qualquer
+    # profissional (ver AgendamentoHistorico abaixo).
     a = db.get_or_404(Agendamento, ag_id)
-    if scope == 'own':
-        prof = current_profissional()
-        if not prof or a.profissional_id != prof.id:
-            return _redirect_agenda_sem_permissao('excluir', a.data.isoformat(), outro_profissional=True)
     data_str = a.data.isoformat()
+    _registrar_historico_agendamento(a.id, a.nome_cliente, a.data, 'excluido', _descricao_snapshot(a))
     db.session.delete(a)
     db.session.commit()
     flash('Agendamento excluído.', 'success')
@@ -3105,25 +3132,82 @@ def agenda_excluir(ag_id):
 @admin_bp.route('/agenda/<int:ag_id>/status', methods=['POST'])
 @login_required
 def agenda_status(ag_id):
-    scope = agenda_scope()
-    if scope == 'own_ro':
-        return jsonify({'ok': False, 'message': 'Seu perfil de acesso (somente leitura) não '
-                         'permite alterar o status de agendamentos.'}), 403
+    # Qualquer perfil autenticado pode mudar o status de qualquer
+    # agendamento (ver AgendamentoHistorico abaixo).
     a = db.get_or_404(Agendamento, ag_id)
-    if scope == 'own':
-        prof = current_profissional()
-        if not prof or a.profissional_id != prof.id:
-            return jsonify({'ok': False, 'message': 'Seu perfil só permite alterar o status de '
-                             'agendamentos da sua própria agenda. Para alterar o de outra '
-                             'profissional, peça a alguém com perfil Atendente, Recepção ou '
-                             'Administrador.'}), 403
     data = request.get_json(silent=True) or {}
     novo = data.get('status') or request.form.get('status', '')
     if novo not in {'agendado', 'confirmado', 'concluido', 'cancelado', 'faltou'}:
         return jsonify({'ok': False}), 400
+    antigo = a.status
     a.status = novo
+    if antigo != novo:
+        labels = dict(AGENDAMENTO_STATUS)
+        _registrar_historico_agendamento(
+            a.id, a.nome_cliente, a.data, 'status',
+            f'Status: {labels.get(antigo, antigo)} → {labels.get(novo, novo)}')
     db.session.commit()
     return jsonify({'ok': True, 'status': a.status})
+
+
+_HISTORICO_AGENDA_ACOES = [
+    ('criado',   'Criado'),
+    ('editado',  'Editado'),
+    ('status',   'Status alterado'),
+    ('excluido', 'Excluído'),
+]
+_HISTORICO_AGENDA_PER_PAGE_OPTIONS = [25, 50, 100, 200]
+
+
+@admin_bp.route('/agenda/historico')
+@login_required
+def agenda_historico():
+    """Lista de quem criou/editou/excluiu agendamentos ou mudou status —
+    como agora qualquer perfil pode alterar a agenda de qualquer
+    profissional (ver agenda_novo/agenda_editar/agenda_excluir/
+    agenda_status), esta tela é o jeito de identificar quem fez cada
+    alteração. Só administrador enxerga (é uma tela de auditoria)."""
+    if not is_administrador():
+        abort(403)
+    from datetime import date as _date, datetime as _dt, timedelta as _td
+
+    dt_ini_s     = request.args.get('dt_ini', '')
+    dt_fim_s     = request.args.get('dt_fim', '')
+    usuario_id_s = request.args.get('usuario_id', '').strip()
+    acao_f       = request.args.get('acao', '').strip()
+
+    q = tq(AgendamentoHistorico)
+    try:
+        if dt_ini_s:
+            q = q.filter(AgendamentoHistorico.criado_em >= _dt.combine(_date.fromisoformat(dt_ini_s), _dt.min.time()))
+        if dt_fim_s:
+            q = q.filter(AgendamentoHistorico.criado_em < _dt.combine(_date.fromisoformat(dt_fim_s), _dt.min.time()) + _td(days=1))
+    except ValueError:
+        pass
+    if usuario_id_s.isdigit():
+        q = q.filter(AgendamentoHistorico.usuario_id == int(usuario_id_s))
+    if acao_f in dict(_HISTORICO_AGENDA_ACOES):
+        q = q.filter(AgendamentoHistorico.acao == acao_f)
+
+    try:
+        per_page = int(request.args.get('per_page', 50))
+    except (ValueError, TypeError):
+        per_page = 50
+    if per_page not in _HISTORICO_AGENDA_PER_PAGE_OPTIONS:
+        per_page = 50
+    try:
+        page = max(1, int(request.args.get('page', 1)))
+    except (ValueError, TypeError):
+        page = 1
+
+    pagination = q.order_by(AgendamentoHistorico.criado_em.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    usuarios = tq(User).order_by(User.name).all()
+
+    return render_template('admin/agenda_historico.html',
+        historicos=pagination.items, pagination=pagination,
+        per_page=per_page, per_page_options=_HISTORICO_AGENDA_PER_PAGE_OPTIONS,
+        acoes=_HISTORICO_AGENDA_ACOES, usuarios=usuarios,
+        dt_ini=dt_ini_s, dt_fim=dt_fim_s, usuario_id_f=usuario_id_s, acao_f=acao_f)
 
 
 def _add_servicos_agendamento_comanda(comanda, agendamento):
@@ -3276,9 +3360,9 @@ def _check_financeiro_scope(c=None):
 
 def _financeiro_mensagem_bloqueio():
     """Explica a regra de negócio por trás do bloqueio de financeiro_pode_acessar,
-    em vez do 403 genérico — mesmo espírito de _redirect_agenda_sem_permissao,
-    pra quem recebe o bloqueio entender o motivo (perfil Recepção só mexe em
-    comandas do dia de hoje; perfil Profissional só nas próprias)."""
+    em vez do 403 genérico, pra quem recebe o bloqueio entender o motivo
+    (perfil Recepção só mexe em comandas do dia de hoje; perfil Profissional
+    só nas próprias)."""
     scope = financeiro_scope()
     if scope == 'none':
         return ('Seu perfil de acesso não permite abrir comandas ou lançar pagamentos. '
