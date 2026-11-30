@@ -15,7 +15,7 @@ from .tenant import tq, get_setting, save_setting, BASE_DOMAIN
 from .auth import require_role
 from .permissions import (agenda_scope, comissoes_scope, financeiro_scope,
                            financeiro_pode_acessar, current_profissional, is_administrador,
-                           bloqueios_pode_gerenciar, current_perfil)
+                           bloqueios_pode_gerenciar, current_perfil, tem_acesso_dashboard)
 from models import (db, User, Lead, Setting, PageView, ROLES,
                     Cliente, AnamneseCapilar, AnamneseCorporal,
                     Categoria, Unidade, Profissional, Servico,
@@ -44,8 +44,25 @@ from crypto_utils import encrypt_token
 
 # ── Auth ─────────────────────────────────────────────────────────────────────
 
+def _redirect_pos_login():
+    """Pra onde mandar um usuário já autenticado que bateu numa URL de
+    entrada (/, /login, /esqueci-senha, /resetar-senha) — nunca direto pro
+    Dashboard sem checar, porque Dashboard é restrito a administrador/
+    recepção (ver tem_acesso_dashboard()); perfis fora disso (profissional,
+    atendente, pessoal, leitura) cairiam num 403 só de abrir o app (bug real:
+    o atalho do PWA no iPhone aponta pra "/admin/", que redirecionava direto
+    pro Dashboard sem essa checagem)."""
+    if current_user.role == 'saas_admin':
+        return redirect(url_for('saas_admin.dashboard'))
+    if tem_acesso_dashboard():
+        return redirect(url_for('admin.dashboard'))
+    return redirect(url_for('admin.agenda'))
+
+
 @admin_bp.route('/')
 def index():
+    if current_user.is_authenticated:
+        return _redirect_pos_login()
     return redirect(url_for('admin.dashboard'))
 
 
@@ -67,9 +84,7 @@ def login():
     # sessão antiga ainda ativa no navegador — em vez de ignorá-las
     # silenciosamente e mandar de volta pra sessão anterior.
     if request.method == 'GET' and current_user.is_authenticated:
-        if current_user.role == 'saas_admin':
-            return redirect(url_for('saas_admin.dashboard'))
-        return redirect(url_for('admin.dashboard'))
+        return _redirect_pos_login()
 
     if not User.query.first():
         return redirect(url_for('admin.setup'))
@@ -82,12 +97,7 @@ def login():
             if current_user.is_authenticated and current_user.id != user.id:
                 logout_user()
             login_user(user)
-            if user.role == 'saas_admin':
-                return redirect(url_for('saas_admin.dashboard'))
-            from .permissions import is_administrador
-            if not is_administrador():
-                return redirect(url_for('admin.agenda'))
-            return redirect(url_for('admin.dashboard'))
+            return _redirect_pos_login()
         flash('E-mail ou senha incorretos.', 'error')
 
     return render_template('admin/login.html')
@@ -103,7 +113,7 @@ def logout():
 @admin_bp.route('/esqueci-senha', methods=['GET', 'POST'])
 def forgot_password():
     if current_user.is_authenticated:
-        return redirect(url_for('admin.dashboard'))
+        return _redirect_pos_login()
 
     if request.method == 'POST':
         import secrets
@@ -143,7 +153,7 @@ def forgot_password():
 @admin_bp.route('/resetar-senha/<token>', methods=['GET', 'POST'])
 def reset_password(token):
     if current_user.is_authenticated:
-        return redirect(url_for('admin.dashboard'))
+        return _redirect_pos_login()
 
     from models import PasswordResetToken
     reset = PasswordResetToken.query.filter_by(token=token).first()
