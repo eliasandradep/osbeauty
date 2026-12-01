@@ -93,11 +93,12 @@ def login():
     if request.method == 'POST':
         identificador = request.form.get('email', '').strip()
         password = request.form.get('password', '')
+        lembrar = bool(request.form.get('remember'))
         user = _buscar_user_por_login(identificador)
         if user and user.is_active and user.check_password(password):
             if current_user.is_authenticated and current_user.id != user.id:
                 logout_user()
-            login_user(user)
+            login_user(user, remember=lembrar)
             return _redirect_pos_login()
         flash('E-mail ou senha incorretos.', 'error')
 

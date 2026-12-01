@@ -22,6 +22,21 @@ if _db_url.startswith('postgresql://'):
 app.config['SQLALCHEMY_DATABASE_URI']        = _db_url
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
+# ── Cookies de sessão/login ───────────────────────────────────────────────────
+# SESSION_COOKIE_SECURE/REMEMBER_COOKIE_SECURE só em produção (Postgres, mesmo
+# critério usado em todo o resto do app.py pra distinguir dev de produção) —
+# em dev local (SQLite, servido por http://localhost sem TLS) um cookie
+# "Secure" simplesmente nunca seria enviado pelo navegador, quebrando login.
+from datetime import timedelta
+_producao = 'postgresql' in _db_url
+app.config['SESSION_COOKIE_HTTPONLY']  = True
+app.config['SESSION_COOKIE_SAMESITE']  = 'Lax'
+app.config['SESSION_COOKIE_SECURE']    = _producao
+app.config['REMEMBER_COOKIE_HTTPONLY'] = True
+app.config['REMEMBER_COOKIE_SAMESITE'] = 'Lax'
+app.config['REMEMBER_COOKIE_SECURE']   = _producao
+app.config['REMEMBER_COOKIE_DURATION'] = timedelta(days=30)
+
 # ── DB + Auth ────────────────────────────────────────────────────────────────
 from models import db, User, Setting, Empresa, Plano, Profissional
 from themes import get_theme_css

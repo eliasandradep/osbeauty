@@ -33,11 +33,16 @@
     <form method="POST" action="{{ url_for('admin.login') }}">
       <div class="form-group">
         <label>E-mail</label>
-        <input type="email" name="email" autofocus required />
+        <input type="email" name="email" autocomplete="username" autofocus required />
       </div>
       <div class="form-group">
         <label>Senha</label>
-        <input type="password" name="password" required />
+        <input type="password" name="password" autocomplete="current-password" required />
+      </div>
+      <div class="form-group" style="display:flex;align-items:center;gap:.5rem;margin-bottom:1rem">
+        <input type="checkbox" name="remember" id="remember" value="1"
+               style="width:auto;accent-color:var(--gold)" />
+        <label for="remember" style="margin:0;font-weight:400;cursor:pointer">Lembrar de mim neste dispositivo</label>
       </div>
       <button type="submit" class="btn-primary btn-full">Entrar</button>
     </form>
