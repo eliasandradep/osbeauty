@@ -4521,6 +4521,7 @@ def comissoes():
     total_com      = sum(i.comissao_calculada for i in items) or Decimal('0')
     total_pago_com = sum(i.comissao_calculada for i in items if i.comissao_paga) or Decimal('0')
     total_pend     = total_com - total_pago_com
+    total_servico  = sum(i.valor * i.quantidade for i in items) or Decimal('0')
 
     profs = tq(Profissional).filter_by(ativo=True).order_by(Profissional.nome).all()
 
@@ -4530,7 +4531,8 @@ def comissoes():
         dt_ini_s=dt_ini_s, dt_fim_s=dt_fim_s,
         prof_id=prof_id_s, status_f=status_f,
         hoje=hoje.isoformat(),
-        total_com=total_com, total_pago_com=total_pago_com, total_pend=total_pend)
+        total_com=total_com, total_pago_com=total_pago_com, total_pend=total_pend,
+        total_servico=total_servico)
 
 
 @admin_bp.route('/relatorios/comissoes')

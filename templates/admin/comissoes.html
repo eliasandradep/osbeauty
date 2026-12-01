@@ -7,11 +7,15 @@
 <!-- Totalizadores -->
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;margin-bottom:1.2rem">
   <div class="card" style="padding:1rem 1.2rem">
+    <div style="font-size:.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:.3rem">Valor de Serviços</div>
+    <div style="font-size:1.5rem;font-weight:600">R$ {{ '%.2f'|format(total_servico)|replace('.', ',') }}</div>
+  </div>
+  <div class="card" style="padding:1rem 1.2rem">
     <div style="font-size:.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:.3rem">Total Comissões</div>
     <div style="font-size:1.5rem;font-weight:600;color:var(--gold)">R$ {{ '%.2f'|format(total_com)|replace('.', ',') }}</div>
   </div>
   <div class="card" style="padding:1rem 1.2rem">
-    <div style="font-size:.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:.3rem">Pendente</div>
+    <div style="font-size:.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:.3rem">Comissão a Pagar</div>
     <div style="font-size:1.5rem;font-weight:600;color:#e74c3c">R$ {{ '%.2f'|format(total_pend)|replace('.', ',') }}</div>
   </div>
   <div class="card" style="padding:1rem 1.2rem">
@@ -174,6 +178,18 @@
         </tr>
         {% endfor %}
       </tbody>
+      <tfoot>
+        <tr style="font-weight:700;background:var(--content-bg)">
+          <td colspan="6" style="text-align:right">Total do período:</td>
+          <td style="text-align:right;font-variant-numeric:tabular-nums">
+            R$ {{ '%.2f'|format(total_servico)|replace('.', ',') }}
+          </td>
+          <td style="text-align:right;font-variant-numeric:tabular-nums;color:var(--gold)">
+            R$ {{ '%.2f'|format(total_com)|replace('.', ',') }}
+          </td>
+          <td colspan="5"></td>
+        </tr>
+      </tfoot>
     </table>
     </div>
     {% else %}
