@@ -2318,6 +2318,35 @@ def _validar_bloqueio_base(b):
     return True
 
 
+def _find_bloqueio_sobreposto(profissional_id, data_inicio, data_fim, dia_inteiro, hora_inicio, hora_fim, exclude_id=None):
+    """Retorna o primeiro BloqueioAgenda já existente que se sobrepõe ao que
+    está sendo criado/editado (mesmos dias e horários) — ou None. Mesma
+    convenção de escopo de _find_bloqueio_conflict: um bloqueio geral
+    (profissional_id None) vale pra qualquer profissional, então sobrepõe
+    tanto outro bloqueio geral quanto um de profissional específico, e
+    vice-versa; dois bloqueios de profissionais diferentes nunca conflitam
+    entre si."""
+    q = tq(BloqueioAgenda).filter(
+        BloqueioAgenda.data_inicio <= data_fim,
+        BloqueioAgenda.data_fim    >= data_inicio,
+    )
+    if profissional_id is not None:
+        q = q.filter(db.or_(
+            BloqueioAgenda.profissional_id == profissional_id,
+            BloqueioAgenda.profissional_id.is_(None),
+        ))
+    if exclude_id is not None:
+        q = q.filter(BloqueioAgenda.id != exclude_id)
+    for existing in q.all():
+        if dia_inteiro or existing.dia_inteiro:
+            return existing
+        if existing.hora_inicio is None or existing.hora_fim is None:
+            continue
+        if hora_inicio < existing.hora_fim and hora_fim > existing.hora_inicio:
+            return existing
+    return None
+
+
 def _build_bloqueio(b):
     """Cria/edita um único bloqueio — usado na edição, que sempre lida com
     uma única janela de horário (a criação aceita múltiplas, ver
@@ -2383,6 +2412,12 @@ def agenda_bloqueios():
             base.profissional_id = prof_logado.id
 
         if base.dia_inteiro:
+            sobreposto = _find_bloqueio_sobreposto(base.profissional_id, base.data_inicio, base.data_fim,
+                                                    True, None, None)
+            if sobreposto:
+                flash('Já existe um bloqueio sobreposto a esses dias/horário '
+                      f'({sobreposto.motivo or "sem motivo informado"}).', 'error')
+                return redirect(url_for('admin.agenda_bloqueios'))
             db.session.add(base)
             db.session.commit()
             flash('Bloqueio criado com sucesso.', 'success')
@@ -2397,6 +2432,7 @@ def agenda_bloqueios():
             return redirect(url_for('admin.agenda_bloqueios'))
 
         criados = 0
+        janelas_desta_requisicao = []  # (hora_ini, hora_fim) já aceitas aqui — pares ainda não commitados não aparecem na query de _find_bloqueio_sobreposto
         for hi, hf in pares:
             try:
                 hora_ini_t = _parse_hora_bloqueio(hi)
@@ -2406,6 +2442,15 @@ def agenda_bloqueios():
                 continue
             if hora_fim_t <= hora_ini_t:
                 flash(f'Hora fim deve ser depois da hora início ({hi} - {hf}).', 'error')
+                continue
+            if any(hora_ini_t < jf and hora_fim_t > ji for ji, jf in janelas_desta_requisicao):
+                flash(f'Os horários informados se sobrepõem entre si ({hi} - {hf}).', 'error')
+                continue
+            sobreposto = _find_bloqueio_sobreposto(base.profissional_id, base.data_inicio, base.data_fim,
+                                                    False, hora_ini_t, hora_fim_t)
+            if sobreposto:
+                flash(f'Horário {hi} - {hf} já está bloqueado '
+                      f'({sobreposto.motivo or "sem motivo informado"}).', 'error')
                 continue
             db.session.add(BloqueioAgenda(
                 profissional_id=base.profissional_id,
@@ -2417,6 +2462,7 @@ def agenda_bloqueios():
                 hora_inicio=hora_ini_t,
                 hora_fim=hora_fim_t,
             ))
+            janelas_desta_requisicao.append((hora_ini_t, hora_fim_t))
             criados += 1
 
         if criados:
@@ -2475,6 +2521,13 @@ def agenda_bloqueio_editar(bl_id):
             # profissional — força de volta para si mesmo.
             prof = current_profissional()
             b.profissional_id = prof.id if prof else None
+        sobreposto = _find_bloqueio_sobreposto(b.profissional_id, b.data_inicio, b.data_fim,
+                                                b.dia_inteiro, b.hora_inicio, b.hora_fim, exclude_id=b.id)
+        if sobreposto:
+            db.session.rollback()
+            flash('Já existe um bloqueio sobreposto a esses dias/horário '
+                  f'({sobreposto.motivo or "sem motivo informado"}).', 'error')
+            return redirect(url_for('admin.agenda_bloqueios'))
         db.session.commit()
         flash('Bloqueio atualizado.', 'success')
     return redirect(url_for('admin.agenda_bloqueios'))

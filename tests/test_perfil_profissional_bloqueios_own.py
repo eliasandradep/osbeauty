@@ -97,10 +97,14 @@ def test_profissional_tenta_criar_bloqueio_geral_ou_de_outro_forca_para_si_mesmo
     assert b1 is not None
     assert b1.profissional_id == prof_a.id
 
-    # tenta criar bloqueio atribuído ao Prof B
+    # tenta criar bloqueio atribuído ao Prof B — dia diferente do primeiro
+    # bloqueio de propósito, senão os bloqueios não podem se sobrepor
+    # (ambos forçados pra prof_a) e o teste cairia nessa checagem em vez
+    # de validar o que importa aqui: o forçamento pra si mesmo.
+    amanha = hoje + timedelta(days=1)
     resp = client.post('/admin/agenda/bloqueios', data={
         'profissional_id': str(prof_b.id),
-        'data_inicio': hoje.isoformat(), 'data_fim': hoje.isoformat(),
+        'data_inicio': amanha.isoformat(), 'data_fim': amanha.isoformat(),
         'dia_inteiro': '1', 'motivo': 'Tentativa outro prof',
     }, follow_redirects=True)
     assert resp.status_code == 200

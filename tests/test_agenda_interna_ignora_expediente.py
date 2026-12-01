@@ -92,3 +92,55 @@ def test_bloqueio_manual_continua_valendo_no_painel_interno(client):
     }, follow_redirects=True)
     assert resp.status_code == 200
     assert Agendamento.query.filter_by(nome_cliente='Cliente Bloqueado').first() is None
+
+
+def test_bloqueio_manual_vale_pra_qualquer_perfil_mesmo_depois_da_agenda_liberada(client):
+    """Qualquer perfil autenticado hoje pode criar/editar agendamento de
+    qualquer profissional (ver tests/test_agenda_visualizacao_todos.py) —
+    mas isso não abriu uma brecha pro bloqueio manual: _find_bloqueio_conflict
+    roda sem exceção em agenda_novo/agenda_editar, nenhum perfil passa por
+    cima de um horário bloqueado, nem criando nem editando."""
+    from models import Profissional
+    empresa = make_empresa()
+    servico, prof = make_booking_setup(empresa)
+    prof.perfil_acesso = 'leitura'  # o perfil mais restrito — se nem ele passar, ninguém passa
+    db.session.commit()
+    user = User(name='Leitura', username=f'leitura{prof.id}', email=f'leitura{prof.id}@teste.com',
+                empresa_id=empresa.id, role='profissional', profissional_id=prof.id)
+    user.set_password('senha123')
+    db.session.add(user)
+    db.session.commit()
+    client.post('/admin/login', data={'email': user.email, 'password': 'senha123'}, follow_redirects=True)
+
+    dia = _amanha()
+    db.session.add(BloqueioAgenda(profissional_id=prof.id, data_inicio=dia, data_fim=dia,
+                                   hora_inicio=time(10, 0), hora_fim=time(11, 0),
+                                   motivo='Reunião', empresa_id=empresa.id))
+    db.session.commit()
+
+    # Criar direto dentro do bloqueio: rejeitado.
+    resp = client.post('/admin/agenda/novo', data={
+        'data': dia.isoformat(), 'hora_inicio': '10:15', 'profissional_id': str(prof.id),
+        'nome_cliente': 'Tentativa Criar', 'servico_id': str(servico.id),
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    assert 'Reunião' in resp.get_data(as_text=True)
+    assert Agendamento.query.filter_by(nome_cliente='Tentativa Criar').first() is None
+
+    # Cria um agendamento válido fora do bloqueio, depois tenta EDITAR pra
+    # dentro do horário bloqueado — também tem que ser rejeitado.
+    client.post('/admin/agenda/novo', data={
+        'data': dia.isoformat(), 'hora_inicio': '09:00', 'profissional_id': str(prof.id),
+        'nome_cliente': 'Agendamento Valido', 'servico_id': str(servico.id),
+    })
+    ag = Agendamento.query.filter_by(nome_cliente='Agendamento Valido').first()
+    assert ag is not None
+
+    resp = client.post(f'/admin/agenda/{ag.id}/editar', data={
+        'data': dia.isoformat(), 'hora_inicio': '10:30', 'profissional_id': str(prof.id),
+        'nome_cliente': 'Agendamento Valido', 'servico_id': str(servico.id),
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    assert 'Reunião' in resp.get_data(as_text=True)
+    db.session.refresh(ag)
+    assert ag.hora_inicio == time(9, 0)  # não foi movido pro horário bloqueado
