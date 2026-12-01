@@ -124,10 +124,11 @@
         Serviços / Produtos
       </div>
 
+      {% set pode_ver_comissao = perm.comissoes == 'all' %}
       <div id="itensList">
         {% if c and c.itens %}
           {% for item in c.itens %}
-          <div class="item-row" style="display:grid;grid-template-columns:2fr 1fr 60px auto;gap:.5rem;align-items:end;margin-bottom:.5rem">
+          <div class="item-row" style="display:grid;grid-template-columns:{% if pode_ver_comissao %}2fr 1fr 60px 1fr 95px{% else %}2fr 1fr 60px{% endif %} auto;gap:.5rem;align-items:end;margin-bottom:.5rem">
             <div>
               <label style="font-size:.75rem;color:var(--text-muted)">Descrição</label>
               <input type="text" name="item_descricao" value="{{ item.descricao }}"
@@ -148,9 +149,37 @@
               <input type="number" name="item_quantidade" value="{{ item.quantidade }}" min="1" step="1"
                      style="width:100%" {% if readonly %}disabled{% endif %} />
             </div>
+            {% if pode_ver_comissao %}
+            <div style="min-width:0">
+              <label style="font-size:.75rem;color:var(--text-muted)">Profissional</label>
+              <select name="item_profissional_id" style="width:100%" {% if readonly %}disabled{% endif %}>
+                <option value="">—</option>
+                {% for p in profs %}
+                <option value="{{ p.id }}" {% if item.profissional_id == p.id %}selected{% endif %}>{{ p.nome }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div style="min-width:0;display:flex;gap:.2rem">
+              <div style="flex:1;min-width:0">
+                <label style="font-size:.75rem;color:var(--text-muted)">Comissão</label>
+                <input type="text" name="item_comissao_valor" class="moeda-br" style="width:100%" placeholder="0"
+                       value="{{ '%.2f'|format(item.comissao_valor)|replace('.', ',') if item.comissao_valor is not none else '' }}"
+                       {% if readonly %}disabled{% endif %} />
+              </div>
+              <select name="item_comissao_tipo" style="width:52px;flex-shrink:0" {% if readonly %}disabled{% endif %}>
+                <option value="%" {% if item.comissao_tipo != 'R' %}selected{% endif %}>%</option>
+                <option value="R" {% if item.comissao_tipo == 'R' %}selected{% endif %}>R$</option>
+              </select>
+            </div>
+            {% endif %}
             <input type="hidden" name="item_servico_id" value="{{ item.servico_id or '' }}" />
             <input type="hidden" name="item_produto_id" value="{{ item.produto_id or '' }}" />
             <input type="hidden" name="item_venda_pacote_item_id" value="{{ item.venda_pacote_item_id or '' }}" />
+            {% if not pode_ver_comissao %}
+            <input type="hidden" name="item_profissional_id" value="{{ item.profissional_id or '' }}" />
+            <input type="hidden" name="item_comissao_valor" value="{{ '%.2f'|format(item.comissao_valor)|replace('.', ',') if item.comissao_valor is not none else '' }}" />
+            <input type="hidden" name="item_comissao_tipo" value="{{ item.comissao_tipo or '%' }}" />
+            {% endif %}
             {% if not readonly %}
             <button type="button" class="btn-icon btn-icon--danger" onclick="removeItem(this)" title="Remover" style="margin-bottom:2px">
               <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -177,7 +206,9 @@
               {% for s in servicos %}
               <option value="{{ s.id }}"
                       data-nome="{{ s.nome }}"
-                      data-preco="{{ '%.2f'|format(s.preco)|replace('.', ',') if s.preco else '0,00' }}">
+                      data-preco="{{ '%.2f'|format(s.preco)|replace('.', ',') if s.preco else '0,00' }}"
+                      data-comissao="{{ '%.2f'|format(s.comissao_valor)|replace('.', ',') if s.comissao_valor else '' }}"
+                      data-comissao-tipo="{{ s.comissao_tipo or '%' }}">
                 {{ s.nome }}{% if s.preco %} — R$ {{ '%.2f'|format(s.preco)|replace('.', ',') }}{% endif %}
               </option>
               {% endfor %}
@@ -208,7 +239,9 @@
               {% for prod in produtos %}
               <option value="{{ prod.id }}"
                       data-nome="{{ prod.nome }}"
-                      data-preco="{{ '%.2f'|format(prod.preco)|replace('.', ',') if prod.preco else '0,00' }}">
+                      data-preco="{{ '%.2f'|format(prod.preco)|replace('.', ',') if prod.preco else '0,00' }}"
+                      data-comissao="{{ '%.2f'|format(prod.comissao_valor)|replace('.', ',') if prod.comissao_valor else '' }}"
+                      data-comissao-tipo="{{ prod.comissao_tipo or '%' }}">
                 {{ prod.nome }}{% if prod.preco %} — R$ {{ '%.2f'|format(prod.preco)|replace('.', ',') }}{% endif %} (estoque: {{ '%.2f'|format(prod.estoque|float) }} {{ prod.unidade_medida }})
               </option>
               {% endfor %}
@@ -447,6 +480,7 @@
 <script>
 // ── Recálculo dinâmico do Resumo ─────────────────────────────────────────────
 var _VALOR_PAGO = {{ (c.valor_pago | float) if c else 0 }};
+var PODE_VER_COMISSAO = {{ 'true' if perm.comissoes == 'all' else 'false' }};
 
 function recalc() {
   var subtotal = 0;
@@ -581,7 +615,20 @@ function usarSessaoPacote(nome, svcId, vpItemId) {
   });
 })();
 
-function addItem(nome, valor, svcId, vpItemId, isPacote, qtd, prodId) {
+function _profissionalOptionsHtml(selectedId) {
+  var sel = document.querySelector('select[name="profissional_id"]');
+  var html = '<option value="">—</option>';
+  if (!sel) return html;
+  Array.prototype.forEach.call(sel.options, function(opt) {
+    if (!opt.value) return;
+    html += '<option value="' + escHtml(opt.value) + '"' +
+            (String(selectedId) === String(opt.value) ? ' selected' : '') + '>' +
+            escHtml(opt.textContent) + '</option>';
+  });
+  return html;
+}
+
+function addItem(nome, valor, svcId, vpItemId, isPacote, qtd, prodId, profId, comissaoValor, comissaoTipo) {
   nome     = nome     || '';
   valor    = valor    || '';
   svcId    = svcId    || '';
@@ -589,15 +636,37 @@ function addItem(nome, valor, svcId, vpItemId, isPacote, qtd, prodId) {
   isPacote = !!isPacote;
   qtd      = qtd      || '1';
   prodId   = prodId   || '';
+  profId   = profId   || '';
+  comissaoValor = comissaoValor || '';
+  comissaoTipo  = comissaoTipo  || '%';
   var list = document.getElementById('itensList');
   var empty = document.getElementById('itemsEmpty');
   if (empty) empty.style.display = 'none';
   var row = document.createElement('div');
   row.className = 'item-row';
-  row.style.cssText = 'display:grid;grid-template-columns:2fr 1fr 60px auto;gap:.5rem;align-items:end;margin-bottom:.5rem';
+  var cols = PODE_VER_COMISSAO ? '2fr 1fr 60px 1fr 95px auto' : '2fr 1fr 60px auto';
+  row.style.cssText = 'display:grid;grid-template-columns:' + cols + ';gap:.5rem;align-items:end;margin-bottom:.5rem';
   var pacoteBadge = isPacote
     ? `<span style="font-size:.72rem;background:#fef3c7;color:#92400e;padding:.1rem .4rem;border-radius:4px;display:inline-block;margin-top:.2rem">🎁 Abatido do pacote</span>`
     : '';
+  var comissaoFields = PODE_VER_COMISSAO ? `
+    <div style="min-width:0">
+      <label style="font-size:.75rem;color:var(--text-muted)">Profissional</label>
+      <select name="item_profissional_id" style="width:100%">${_profissionalOptionsHtml(profId)}</select>
+    </div>
+    <div style="min-width:0;display:flex;gap:.2rem">
+      <div style="flex:1;min-width:0">
+        <label style="font-size:.75rem;color:var(--text-muted)">Comissão</label>
+        <input type="text" name="item_comissao_valor" class="moeda-br" style="width:100%" placeholder="0" value="${escHtml(comissaoValor)}" />
+      </div>
+      <select name="item_comissao_tipo" style="width:52px;flex-shrink:0">
+        <option value="%" ${comissaoTipo !== 'R' ? 'selected' : ''}>%</option>
+        <option value="R" ${comissaoTipo === 'R' ? 'selected' : ''}>R$</option>
+      </select>
+    </div>` : `
+    <input type="hidden" name="item_profissional_id" value="${escHtml(profId)}" />
+    <input type="hidden" name="item_comissao_valor" value="${escHtml(comissaoValor)}" />
+    <input type="hidden" name="item_comissao_tipo" value="${escHtml(comissaoTipo)}" />`;
   row.innerHTML = `
     <div>
       <label style="font-size:.75rem;color:var(--text-muted)">Descrição</label>
@@ -612,6 +681,7 @@ function addItem(nome, valor, svcId, vpItemId, isPacote, qtd, prodId) {
       <label style="font-size:.75rem;color:var(--text-muted)">Qtd</label>
       <input type="number" name="item_quantidade" value="${escHtml(qtd)}" min="1" step="1" style="width:100%" />
     </div>
+    ${comissaoFields}
     <input type="hidden" name="item_servico_id" value="${escHtml(svcId)}" />
     <input type="hidden" name="item_produto_id" value="${escHtml(prodId)}" />
     <input type="hidden" name="item_venda_pacote_item_id" value="${escHtml(vpItemId)}" />
@@ -647,7 +717,10 @@ function addFromCatalog() {
   var opt   = sel.selectedOptions[0];
   var valor = (inp && inp.value.trim()) ? inp.value.trim() : (opt.dataset.preco || '');
   var qty   = (qtd && qtd.value) ? qtd.value : '1';
-  addItem(opt.dataset.nome, valor, sel.value, '', false, qty);
+  var respSel = document.querySelector('select[name="profissional_id"]');
+  var profPadrao = respSel ? respSel.value : '';
+  addItem(opt.dataset.nome, valor, sel.value, '', false, qty, '', profPadrao,
+          opt.dataset.comissao || '', opt.dataset.comissaoTipo || '%');
   sel.value = '';
   if (inp) inp.value = '';
   if (qtd) qtd.value = '1';
@@ -671,7 +744,10 @@ function addProdFromCatalog() {
   var opt   = sel.selectedOptions[0];
   var valor = (inp && inp.value.trim()) ? inp.value.trim() : (opt.dataset.preco || '');
   var qty   = (qtd && qtd.value) ? qtd.value : '1';
-  addItem(opt.dataset.nome, valor, '', '', false, qty, sel.value);
+  var respSel = document.querySelector('select[name="profissional_id"]');
+  var profPadrao = respSel ? respSel.value : '';
+  addItem(opt.dataset.nome, valor, '', '', false, qty, sel.value, profPadrao,
+          opt.dataset.comissao || '', opt.dataset.comissaoTipo || '%');
   sel.value = '';
   if (inp) inp.value = '';
   if (qtd) qtd.value = '1';
