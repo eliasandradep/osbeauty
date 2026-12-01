@@ -176,10 +176,12 @@
               Receber
             </button>
             {% endif %}
+            {% if perm.admin %}
             <form method="POST" action="{{ url_for('admin.conta_receber_excluir', conta_id=cr.id) }}"
                   onsubmit="return confirm('Excluir esta conta?')">
               <button type="submit" class="btn-danger" style="padding:.25rem .7rem;font-size:.8rem">Excluir</button>
             </form>
+            {% endif %}
           </div>
         </td>
       </tr>

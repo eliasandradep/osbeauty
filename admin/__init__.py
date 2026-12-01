@@ -47,11 +47,10 @@ _ADMIN_ONLY_ENDPOINTS = frozenset({
     'profissional_escala_add', 'profissional_escala_delete',
     'expediente_excluir',
     'boas_vindas',
-    # Contas a Pagar/Receber são cadastro estratégico — ficam de fora mesmo
-    # de quem tem financeiro_scope() == 'full' (recepção). Ver
-    # tests/test_perfil_recepcao.py::test_recepcao_nao_acessa_cadastros_estrategicos.
-    'contas_pagar', 'conta_pagar_baixa', 'conta_pagar_excluir',
-    'contas_receber', 'conta_receber_baixa', 'conta_receber_excluir',
+    # Excluir conta a pagar/receber fica só pra administrador, mesmo pra quem
+    # tem financeiro_scope() == 'full' (recepção) — mesmo padrão de exclusão
+    # mais restrita usado em catálogo e em comanda_excluir.
+    'conta_pagar_excluir', 'conta_receber_excluir',
     'integracoes', 'integracoes_meta_conectar', 'integracoes_meta_callback',
     'integracoes_meta_desconectar',
     'integracoes_meta_ads_conectar',
@@ -62,8 +61,7 @@ _ADMIN_ONLY_ENDPOINTS = frozenset({
 
 # Endpoints liberados pra administrador, recepção e atendente — ambos
 # também precisam acompanhar leads e o resumo financeiro no dia a dia (ver
-# tem_acesso_dashboard() em permissions.py). Contas a Pagar/Receber
-# continuam só pra administrador, em _ADMIN_ONLY_ENDPOINTS.
+# tem_acesso_dashboard() em permissions.py).
 _ADMIN_OU_RECEPCAO_ENDPOINTS = frozenset({
     'dashboard', 'dashboard_faturamento',
     'leads', 'lead_new', 'lead_detail', 'lead_convert', 'lead_delete',
@@ -72,15 +70,16 @@ _ADMIN_OU_RECEPCAO_ENDPOINTS = frozenset({
 })
 
 # Endpoints liberados pra qualquer perfil com financeiro_scope() == 'full'
-# (hoje: administrador e recepção) — venda de pacote é uma operação de
-# balcão igual Comandas (que a recepção já acessa livremente, sem entrar
-# nessa lista por não ter restrição nenhuma por endpoint), e Formas de
-# Pagamento/Categorias Financeiras são cadastros de apoio a essa operação,
-# no mesmo espírito do acesso a catálogo que a recepção já tem (Serviços,
-# Produtos etc). Antes dessa lista existir, o menu já mostrava esses 3
-# links pra recepção (perm.financeiro == 'full'), mas a rota sempre dava
-# 403 — o link aparecia e nunca funcionava.
+# (hoje: administrador e recepção) — Contas a Pagar/Receber e Venda de
+# Pacote são operação de balcão igual Comandas (que a recepção já acessa
+# livremente, sem entrar nessa lista por não ter restrição nenhuma por
+# endpoint), e Formas de Pagamento/Categorias Financeiras são cadastros de
+# apoio a essas operações, no mesmo espírito do acesso a catálogo que a
+# recepção já tem (Serviços, Produtos etc). Excluir uma conta a pagar/
+# receber continua só pra administrador, em _ADMIN_ONLY_ENDPOINTS.
 _FINANCEIRO_FULL_ENDPOINTS = frozenset({
+    'contas_pagar', 'conta_pagar_baixa',
+    'contas_receber', 'conta_receber_baixa',
     'vendas_pacote', 'venda_pacote_nova', 'venda_pacote_detalhe',
     'venda_pacote_usar_sessao', 'venda_pacote_cancelar',
     'formas_pagamento', 'financeiro_categorias',

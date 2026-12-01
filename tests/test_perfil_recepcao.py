@@ -3,13 +3,15 @@
 e também ao Dashboard, Leads e ao resumo Financeiro — precisa acompanhar
 isso no dia a dia (ver tem_acesso_dashboard() em admin/permissions.py).
 Dentro de Financeiro, por ter financeiro_scope() == 'full', também acessa
-Vendas de Pacote/Formas de Pagamento/Categorias Financeiras (ver
-_FINANCEIRO_FULL_ENDPOINTS em admin/__init__.py). 'atendente' ganha a mesma
-liberação de Dashboard/Leads (ver testes mais abaixo). Continua fora de
-Usuários, Configurações, Contas a Pagar/Receber e Integrações — cadastros
-estratégicos. Exclusão nas telas de catálogo continua restrita a
-administrador."""
-from models import db, User, Categoria
+Contas a Pagar/Receber, Vendas de Pacote, Formas de Pagamento e Categorias
+Financeiras (ver _FINANCEIRO_FULL_ENDPOINTS em admin/__init__.py) — só
+EXCLUIR uma conta a pagar/receber continua restrito a administrador, mesmo
+padrão de exclusão mais restrita usado em catálogo. 'atendente' ganha a
+mesma liberação de Dashboard/Leads (ver testes mais abaixo). Continua fora
+de Usuários, Configurações e Integrações. Exclusão nas telas de catálogo
+continua restrita a administrador."""
+from models import db, User, Categoria, ContaPagar, ContaReceber
+from datetime import date
 from tests.conftest import make_empresa
 
 
@@ -43,27 +45,28 @@ def test_recepcao_nao_acessa_cadastros_estrategicos(client):
     _login_recepcionista(client, empresa)
 
     for url in ('/admin/users', '/admin/users/new', '/admin/configuracoes',
-                '/admin/financeiro/contas-a-pagar', '/admin/financeiro/contas-a-receber',
                 '/admin/integracoes'):
         resp = client.get(url)
         assert resp.status_code == 403, f'{url} deveria ser 403 pra recepção, veio {resp.status_code}'
 
 
-def test_recepcao_acessa_vendas_de_pacote_e_cadastros_de_apoio_do_financeiro(client):
-    """Venda de Pacote é operação de balcão (igual Comandas, que a recepção
-    já acessa) — Formas de Pagamento/Categorias Financeiras são cadastros de
-    apoio a ela. Antes, o menu mostrava esses 3 links pra recepção
-    (perm.financeiro == 'full') mas a rota sempre dava 403."""
+def test_recepcao_acessa_financeiro_full(client):
+    """Tudo que depende só de financeiro_scope() == 'full' (não de
+    is_administrador()) passou a funcionar pra recepção: Contas a Pagar/
+    Receber, Venda de Pacote (operação de balcão, igual Comandas) e os
+    cadastros de apoio Formas de Pagamento/Categorias Financeiras. Antes,
+    o menu mostrava esses links pra recepção mas a rota sempre dava 403."""
     empresa = make_empresa()
     _login_recepcionista(client, empresa)
 
-    for url in ('/admin/financeiro/vendas-pacote', '/admin/financeiro/vendas-pacote/nova',
+    for url in ('/admin/financeiro/contas-a-pagar', '/admin/financeiro/contas-a-receber',
+                '/admin/financeiro/vendas-pacote', '/admin/financeiro/vendas-pacote/nova',
                 '/admin/financeiro/formas-pagamento', '/admin/financeiro/categorias'):
         resp = client.get(url)
         assert resp.status_code == 200, f'{url} deveria ser 200 pra recepção, veio {resp.status_code}'
 
 
-def test_recepcao_ve_vendas_de_pacote_no_menu_mas_nao_contas_a_pagar_e_receber(client):
+def test_recepcao_ve_todos_os_links_de_financeiro_no_menu(client):
     empresa = make_empresa()
     _login_recepcionista(client, empresa)
 
@@ -71,15 +74,36 @@ def test_recepcao_ve_vendas_de_pacote_no_menu_mas_nao_contas_a_pagar_e_receber(c
     assert 'href="/admin/financeiro/vendas-pacote"' in html
     assert 'href="/admin/financeiro/formas-pagamento"' in html
     assert 'href="/admin/financeiro/categorias"' in html
-    assert 'href="/admin/financeiro/contas-a-pagar"' not in html
-    assert 'href="/admin/financeiro/contas-a-receber"' not in html
+    assert 'href="/admin/financeiro/contas-a-pagar"' in html
+    assert 'href="/admin/financeiro/contas-a-receber"' in html
+
+
+def test_recepcao_nao_exclui_conta_a_pagar_nem_a_receber(client):
+    """Exclusão de conta a pagar/receber continua restrita a administrador,
+    mesmo com financeiro_scope() == 'full' — mesmo padrão de exclusão mais
+    restrita do catálogo. O botão "Excluir" também some da tela pra recepção
+    (perm.admin), pra não mostrar um link que sempre dá 403."""
+    empresa = make_empresa()
+    _login_recepcionista(client, empresa)
+    cp = ContaPagar(descricao='Aluguel', valor=100, vencimento=date.today(), empresa_id=empresa.id)
+    cr = ContaReceber(descricao='Pacote vendido', valor=200, vencimento=date.today(), empresa_id=empresa.id)
+    db.session.add_all([cp, cr])
+    db.session.commit()
+
+    resp = client.post(f'/admin/financeiro/contas-a-pagar/{cp.id}/excluir')
+    assert resp.status_code == 403
+    resp = client.post(f'/admin/financeiro/contas-a-receber/{cr.id}/excluir')
+    assert resp.status_code == 403
+    assert db.session.get(ContaPagar, cp.id) is not None
+    assert db.session.get(ContaReceber, cr.id) is not None
+
+    html = client.get('/admin/financeiro/contas-a-pagar').data.decode('utf-8')
+    assert 'Excluir' not in html
 
 
 def test_recepcao_acessa_dashboard_leads_e_financeiro(client):
     """Recepção precisa acompanhar o dashboard geral, a lista de leads e o
-    resumo financeiro no dia a dia — só Contas a Pagar/Receber (cadastro
-    estratégico) continuam fora, cobertos por
-    test_recepcao_nao_acessa_cadastros_estrategicos."""
+    resumo financeiro no dia a dia."""
     empresa = make_empresa()
     _login_recepcionista(client, empresa)
 
