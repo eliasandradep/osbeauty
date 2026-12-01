@@ -721,6 +721,12 @@ class BloqueioAgenda(db.Model):
     hora_fim        = db.Column(db.Time, nullable=True)
     dia_inteiro     = db.Column(db.Boolean, default=False)
     recorrente_diario = db.Column(db.Boolean, default=False)
+    # Só usado quando recorrente_diario=True: dias da semana em que o
+    # bloqueio vale (string tipo "2,4" = Terça e Quinta — mesma convenção de
+    # DIAS_SEMANA, 0=domingo..6=sábado). NULL/vazio = todos os dias — assim
+    # bloqueios criados antes dessa coluna existir continuam valendo todo
+    # santo dia, sem precisar de migração de dado nenhuma.
+    dias_semana     = db.Column(db.String(20), nullable=True)
     motivo          = db.Column(db.String(200))
     created_at      = db.Column(db.DateTime, default=datetime.utcnow)
     empresa_id      = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=True)

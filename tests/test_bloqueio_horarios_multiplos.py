@@ -129,7 +129,9 @@ def test_dia_inteiro_ignora_janelas_de_horario(client):
 def test_bloqueio_diario_nao_exige_datas_e_vale_indefinidamente(client):
     """Toggle 'recorrente_diario' dispensa data_inicio/data_fim do usuário —
     o bloqueio recebe um horizonte bem distante (hoje + 10 anos) como
-    'sem término', e vale a partir de hoje em qualquer dia futuro."""
+    'sem término'. Marcando todos os 7 dias da semana (dias_semana[]),
+    reproduz o comportamento de "todo santo dia" e vale a partir de hoje em
+    qualquer dia futuro, não importa o dia da semana."""
     empresa = make_empresa()
     _login_admin(client, empresa)
     prof = Profissional(nome='Profissional Diário', empresa_id=empresa.id, ativo=True)
@@ -140,6 +142,7 @@ def test_bloqueio_diario_nao_exige_datas_e_vale_indefinidamente(client):
     resp = client.post('/admin/agenda/bloqueios', data={
         'profissional_id': str(prof_id),
         'recorrente_diario': 'on',
+        'dias_semana[]': ['0', '1', '2', '3', '4', '5', '6'],
         'motivo': 'Almoço',
         'hora_inicio[]': ['12:30'],
         'hora_fim[]': ['13:30'],
@@ -150,12 +153,67 @@ def test_bloqueio_diario_nao_exige_datas_e_vale_indefinidamente(client):
     assert len(bloqueios) == 1
     b = bloqueios[0]
     assert b.recorrente_diario is True
+    assert b.dias_semana == '0,1,2,3,4,5,6'
     assert b.data_inicio == date.today()
     assert b.data_fim >= date.today() + timedelta(days=365 * 5)
 
     um_ano_no_futuro = date.today() + timedelta(days=365)
     conflito = _find_bloqueio_conflict(prof_id, um_ano_no_futuro, time(13, 0), 30)
     assert conflito is not None
+
+
+def test_bloqueio_recorrente_sem_dia_da_semana_marcado_e_rejeitado(client):
+    empresa = make_empresa()
+    _login_admin(client, empresa)
+    prof = Profissional(nome='Profissional Sem Dia', empresa_id=empresa.id, ativo=True)
+    db.session.add(prof)
+    db.session.commit()
+    prof_id = prof.id
+
+    resp = client.post('/admin/agenda/bloqueios', data={
+        'profissional_id': str(prof_id),
+        'recorrente_diario': 'on',
+        'motivo': 'Sem dia selecionado',
+        'hora_inicio[]': ['12:30'],
+        'hora_fim[]': ['13:30'],
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    assert 'Selecione ao menos um dia da semana' in resp.get_data(as_text=True)
+    assert BloqueioAgenda.query.filter_by(profissional_id=prof_id).count() == 0
+
+
+def test_bloqueio_recorrente_em_dias_alternados(client):
+    """Cenário do pedido original: Terça e Quinta das 08:00 às 12:00."""
+    empresa = make_empresa()
+    _login_admin(client, empresa)
+    prof = Profissional(nome='Profissional Alternado', empresa_id=empresa.id, ativo=True)
+    db.session.add(prof)
+    db.session.commit()
+    prof_id = prof.id
+
+    resp = client.post('/admin/agenda/bloqueios', data={
+        'profissional_id': str(prof_id),
+        'recorrente_diario': 'on',
+        'dias_semana[]': ['2', '4'],  # Terça e Quinta (DIAS_SEMANA: 0=domingo)
+        'motivo': 'Curso',
+        'hora_inicio[]': ['08:00'],
+        'hora_fim[]': ['12:00'],
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    b = BloqueioAgenda.query.filter_by(profissional_id=prof_id).first()
+    assert b is not None
+    assert b.dias_semana == '2,4'
+
+    from datetime import date as _date
+    # Acha uma terça e uma quarta-feira futuras pra comparar.
+    d = date.today() + timedelta(days=1)
+    while d.isoweekday() % 7 != 2:
+        d += timedelta(days=1)
+    terca = d
+    quarta = terca + timedelta(days=1)
+
+    assert _find_bloqueio_conflict(prof_id, terca, time(9, 0), 30) is not None
+    assert _find_bloqueio_conflict(prof_id, quarta, time(9, 0), 30) is None
 
 
 def test_editar_bloqueio_continua_aceitando_uma_unica_janela(client):

@@ -196,3 +196,57 @@ def test_editar_bloqueio_para_proprio_horario_atual_continua_funcionando(client)
     assert resp.status_code == 200
     db.session.refresh(b)
     assert b.motivo == 'Renomeado'
+
+
+def test_bloqueios_recorrentes_em_dias_da_semana_diferentes_nao_conflitam(client):
+    """Segunda/Quarta e Terça/Quinta, mesmo horário — nunca caem no mesmo
+    dia do calendário, então não é sobreposição de verdade."""
+    empresa = make_empresa()
+    _login_admin(client, empresa)
+    prof = Profissional(nome='Prof G', empresa_id=empresa.id, ativo=True)
+    db.session.add(prof)
+    db.session.commit()
+
+    db.session.add(BloqueioAgenda(profissional_id=prof.id, data_inicio=date.today(),
+                                   data_fim=date.today() + timedelta(days=3650),
+                                   recorrente_diario=True, dias_semana='1,3',
+                                   hora_inicio=time(8, 0), hora_fim=time(12, 0),
+                                   motivo='Curso Seg/Qua', empresa_id=empresa.id))
+    db.session.commit()
+
+    resp = client.post('/admin/agenda/bloqueios', data={
+        'profissional_id': str(prof.id),
+        'recorrente_diario': 'on',
+        'dias_semana[]': ['2', '4'],
+        'motivo': 'Curso Ter/Qui',
+        'hora_inicio[]': ['08:00'], 'hora_fim[]': ['12:00'],
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    assert BloqueioAgenda.query.filter_by(profissional_id=prof.id, motivo='Curso Ter/Qui').first() is not None
+
+
+def test_bloqueios_recorrentes_com_dia_da_semana_em_comum_conflitam(client):
+    empresa = make_empresa()
+    _login_admin(client, empresa)
+    prof = Profissional(nome='Prof H', empresa_id=empresa.id, ativo=True)
+    db.session.add(prof)
+    db.session.commit()
+
+    db.session.add(BloqueioAgenda(profissional_id=prof.id, data_inicio=date.today(),
+                                   data_fim=date.today() + timedelta(days=3650),
+                                   recorrente_diario=True, dias_semana='2,4',
+                                   hora_inicio=time(8, 0), hora_fim=time(12, 0),
+                                   motivo='Curso Ter/Qui', empresa_id=empresa.id))
+    db.session.commit()
+
+    # Segunda/Terça também inclui Terça — mesmo dia, mesmo horário.
+    resp = client.post('/admin/agenda/bloqueios', data={
+        'profissional_id': str(prof.id),
+        'recorrente_diario': 'on',
+        'dias_semana[]': ['1', '2'],
+        'motivo': 'Tentativa Seg/Ter',
+        'hora_inicio[]': ['09:00'], 'hora_fim[]': ['10:00'],
+    }, follow_redirects=True)
+    assert resp.status_code == 200
+    assert 'Curso Ter/Qui' in resp.get_data(as_text=True)
+    assert BloqueioAgenda.query.filter_by(profissional_id=prof.id, motivo='Tentativa Seg/Ter').first() is None

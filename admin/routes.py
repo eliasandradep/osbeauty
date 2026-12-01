@@ -26,7 +26,8 @@ from models import (db, User, Lead, Setting, PageView, ROLES,
                     ContaPagar, ContaReceber, FormaPagamento,
                     CategoriaProduto, CategoriaFinanceira, Produto, IntegracaoMeta, ContatoIgnorado,
                     IntegracaoMetaAds, AnuncioMeta, InsightDiarioAnuncio,
-                    LEAD_STATUSES, LEAD_SOURCES, PERFIL_ACESSO, FORMA_PAGAMENTO, DIAS_SEMANA, AGENDAMENTO_STATUS,
+                    LEAD_STATUSES, LEAD_SOURCES, PERFIL_ACESSO, FORMA_PAGAMENTO, DIAS_SEMANA,
+                    DIAS_SEMANA_ABREV, AGENDAMENTO_STATUS,
                     META_CANAIS, AtendimentoIAConversa, AtendimentoIAEvento, RenataRosaFunilLead,
                     RenataRosaFunilFoto, RenataRosaFunilStatusHistorico, STATUS_COMERCIAL_RR)
 from themes import THEMES
@@ -2276,12 +2277,14 @@ def _validar_bloqueio_base(b):
     toca em hora_inicio/hora_fim — isso fica a cargo de cada caminho (edição
     de um único bloqueio vs. criação com múltiplas janelas de horário).
 
-    Modo 'diário' (recorrente_diario=1): não pede data_inicio/data_fim do
+    Modo 'recorrente' (recorrente_diario=1): não pede data_inicio/data_fim do
     usuário — o bloqueio vale a partir de hoje, indefinidamente. Como o
     modelo não tem data_fim opcional, usamos um horizonte bem distante
     (10 anos) como 'sem término' pra reaproveitar a mesma checagem de
     conflito (_find_bloqueio_conflict), que já trata o período como
-    recorrência diária do horário."""
+    recorrência diária do horário. Exige pelo menos um dia da semana
+    marcado (dias_semana[]) — "Selecionar todos os dias" no form marca os 7,
+    reproduzindo o comportamento antigo de bloqueio diário indiscriminado."""
     from datetime import date, timedelta
     prof_id            = request.form.get('profissional_id', '').strip()
     dia_inteiro        = bool(request.form.get('dia_inteiro'))
@@ -2294,10 +2297,17 @@ def _validar_bloqueio_base(b):
     b.motivo             = motivo
 
     if recorrente_diario:
+        dias_raw = request.form.getlist('dias_semana[]')
+        dias_validos = sorted({int(d) for d in dias_raw if d.strip().isdigit() and 0 <= int(d) <= 6})
+        if not dias_validos:
+            flash('Selecione ao menos um dia da semana pro bloqueio recorrente.', 'error')
+            return False
+        b.dias_semana = ','.join(str(d) for d in dias_validos)
         b.data_inicio = date.today()
         b.data_fim    = date.today() + timedelta(days=3650)
         return True
 
+    b.dias_semana = None
     data_ini = request.form.get('data_inicio', '').strip()
     data_fim = request.form.get('data_fim', '').strip()
     if not data_ini or not data_fim:
@@ -2318,14 +2328,35 @@ def _validar_bloqueio_base(b):
     return True
 
 
-def _find_bloqueio_sobreposto(profissional_id, data_inicio, data_fim, dia_inteiro, hora_inicio, hora_fim, exclude_id=None):
+def _parse_dias_semana(dias_semana_str):
+    """None = vale todo santo dia (bloqueio sem recorte por dia da semana,
+    inclusive bloqueios antigos criados antes da coluna dias_semana
+    existir); caso contrário, o conjunto de dias (0=domingo..6=sábado, ver
+    DIAS_SEMANA em models.py) em que o bloqueio vale."""
+    if not dias_semana_str:
+        return None
+    return {int(d) for d in dias_semana_str.split(',') if d.strip().isdigit()}
+
+
+def _dias_semana_podem_coincidir(a, b):
+    """True se os dois conjuntos de dias da semana (ver _parse_dias_semana)
+    têm algum dia em comum — None sempre coincide, por valer todo dia."""
+    if a is None or b is None:
+        return True
+    return bool(a & b)
+
+
+def _find_bloqueio_sobreposto(profissional_id, data_inicio, data_fim, dia_inteiro, hora_inicio, hora_fim,
+                               dias_semana=None, exclude_id=None):
     """Retorna o primeiro BloqueioAgenda já existente que se sobrepõe ao que
     está sendo criado/editado (mesmos dias e horários) — ou None. Mesma
     convenção de escopo de _find_bloqueio_conflict: um bloqueio geral
     (profissional_id None) vale pra qualquer profissional, então sobrepõe
     tanto outro bloqueio geral quanto um de profissional específico, e
     vice-versa; dois bloqueios de profissionais diferentes nunca conflitam
-    entre si."""
+    entre si. Dois bloqueios recorrentes em dias da semana diferentes (ex:
+    Segunda/Quarta vs Terça/Quinta) também não conflitam, mesmo com
+    período e horário iguais — nunca caem no mesmo dia do calendário."""
     q = tq(BloqueioAgenda).filter(
         BloqueioAgenda.data_inicio <= data_fim,
         BloqueioAgenda.data_fim    >= data_inicio,
@@ -2337,7 +2368,10 @@ def _find_bloqueio_sobreposto(profissional_id, data_inicio, data_fim, dia_inteir
         ))
     if exclude_id is not None:
         q = q.filter(BloqueioAgenda.id != exclude_id)
+    novos_dias = _parse_dias_semana(dias_semana)
     for existing in q.all():
+        if not _dias_semana_podem_coincidir(novos_dias, _parse_dias_semana(existing.dias_semana)):
+            continue
         if dia_inteiro or existing.dia_inteiro:
             return existing
         if existing.hora_inicio is None or existing.hora_fim is None:
@@ -2413,7 +2447,7 @@ def agenda_bloqueios():
 
         if base.dia_inteiro:
             sobreposto = _find_bloqueio_sobreposto(base.profissional_id, base.data_inicio, base.data_fim,
-                                                    True, None, None)
+                                                    True, None, None, dias_semana=base.dias_semana)
             if sobreposto:
                 flash('Já existe um bloqueio sobreposto a esses dias/horário '
                       f'({sobreposto.motivo or "sem motivo informado"}).', 'error')
@@ -2447,7 +2481,7 @@ def agenda_bloqueios():
                 flash(f'Os horários informados se sobrepõem entre si ({hi} - {hf}).', 'error')
                 continue
             sobreposto = _find_bloqueio_sobreposto(base.profissional_id, base.data_inicio, base.data_fim,
-                                                    False, hora_ini_t, hora_fim_t)
+                                                    False, hora_ini_t, hora_fim_t, dias_semana=base.dias_semana)
             if sobreposto:
                 flash(f'Horário {hi} - {hf} já está bloqueado '
                       f'({sobreposto.motivo or "sem motivo informado"}).', 'error')
@@ -2458,6 +2492,7 @@ def agenda_bloqueios():
                 data_fim=base.data_fim,
                 dia_inteiro=False,
                 recorrente_diario=base.recorrente_diario,
+                dias_semana=base.dias_semana,
                 motivo=base.motivo,
                 hora_inicio=hora_ini_t,
                 hora_fim=hora_fim_t,
@@ -2506,7 +2541,8 @@ def agenda_bloqueios():
     return render_template('admin/agenda_bloqueios.html',
         bloqueios=bloqueios, profissionais=profissionais,
         resp_q=resp_q, dt_ini=d_ini, dt_fim=d_fim,
-        own_mode=own_mode, prof_logado=prof_logado)
+        own_mode=own_mode, prof_logado=prof_logado,
+        dias_semana_opcoes=DIAS_SEMANA, dias_semana_abrev=DIAS_SEMANA_ABREV)
 
 
 @admin_bp.route('/agenda/bloqueios/<int:bl_id>/editar', methods=['POST'])
@@ -2522,7 +2558,8 @@ def agenda_bloqueio_editar(bl_id):
             prof = current_profissional()
             b.profissional_id = prof.id if prof else None
         sobreposto = _find_bloqueio_sobreposto(b.profissional_id, b.data_inicio, b.data_fim,
-                                                b.dia_inteiro, b.hora_inicio, b.hora_fim, exclude_id=b.id)
+                                                b.dia_inteiro, b.hora_inicio, b.hora_fim,
+                                                dias_semana=b.dias_semana, exclude_id=b.id)
         if sobreposto:
             db.session.rollback()
             flash('Já existe um bloqueio sobreposto a esses dias/horário '
@@ -3039,7 +3076,11 @@ def _find_bloqueio_conflict(profissional_id, data, hora_inicio, duracao_min, exc
             BloqueioAgenda.profissional_id.is_(None),
         )
     ).all()
+    dow = data.isoweekday() % 7  # 0=domingo..6=sábado, mesma convenção de DIAS_SEMANA
     for bl in candidates:
+        dias = _parse_dias_semana(bl.dias_semana)
+        if dias is not None and dow not in dias:
+            continue
         if bl.dia_inteiro:
             return bl
         if bl.hora_inicio is None or bl.hora_fim is None:

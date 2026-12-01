@@ -545,6 +545,7 @@ with app.app_context():
     _safe_add_col('profissionais', 'foto_mime', 'VARCHAR(50)')
     _safe_add_col('bloqueios_agenda', 'recorrente_diario',
                   'BOOLEAN DEFAULT FALSE' if _pg else 'INTEGER DEFAULT 0')
+    _safe_add_col('bloqueios_agenda', 'dias_semana', 'VARCHAR(20)')
     _safe_add_col('agendamentos',  'unidade_id',      'INTEGER REFERENCES unidades(id)')
     _safe_add_col('clientes',      'saldo',           'NUMERIC(10,2) DEFAULT 0')
     _safe_add_col('comandas',      'saldo_ajustado',  'NUMERIC(10,2)')
