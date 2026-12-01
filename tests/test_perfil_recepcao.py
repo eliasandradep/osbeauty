@@ -2,10 +2,13 @@
 'recepcao') ganha acesso às telas de catálogo (mesmo critério do atendente)
 e também ao Dashboard, Leads e ao resumo Financeiro — precisa acompanhar
 isso no dia a dia (ver tem_acesso_dashboard() em admin/permissions.py).
-'atendente' ganha a mesma liberação de Dashboard/Leads (ver testes mais
-abaixo). Continua fora de Usuários, Configurações, Contas a Pagar/Receber e
-Integrações — cadastros estratégicos. Exclusão nas telas de catálogo
-continua restrita a administrador."""
+Dentro de Financeiro, por ter financeiro_scope() == 'full', também acessa
+Vendas de Pacote/Formas de Pagamento/Categorias Financeiras (ver
+_FINANCEIRO_FULL_ENDPOINTS em admin/__init__.py). 'atendente' ganha a mesma
+liberação de Dashboard/Leads (ver testes mais abaixo). Continua fora de
+Usuários, Configurações, Contas a Pagar/Receber e Integrações — cadastros
+estratégicos. Exclusão nas telas de catálogo continua restrita a
+administrador."""
 from models import db, User, Categoria
 from tests.conftest import make_empresa
 
@@ -44,6 +47,32 @@ def test_recepcao_nao_acessa_cadastros_estrategicos(client):
                 '/admin/integracoes'):
         resp = client.get(url)
         assert resp.status_code == 403, f'{url} deveria ser 403 pra recepção, veio {resp.status_code}'
+
+
+def test_recepcao_acessa_vendas_de_pacote_e_cadastros_de_apoio_do_financeiro(client):
+    """Venda de Pacote é operação de balcão (igual Comandas, que a recepção
+    já acessa) — Formas de Pagamento/Categorias Financeiras são cadastros de
+    apoio a ela. Antes, o menu mostrava esses 3 links pra recepção
+    (perm.financeiro == 'full') mas a rota sempre dava 403."""
+    empresa = make_empresa()
+    _login_recepcionista(client, empresa)
+
+    for url in ('/admin/financeiro/vendas-pacote', '/admin/financeiro/vendas-pacote/nova',
+                '/admin/financeiro/formas-pagamento', '/admin/financeiro/categorias'):
+        resp = client.get(url)
+        assert resp.status_code == 200, f'{url} deveria ser 200 pra recepção, veio {resp.status_code}'
+
+
+def test_recepcao_ve_vendas_de_pacote_no_menu_mas_nao_contas_a_pagar_e_receber(client):
+    empresa = make_empresa()
+    _login_recepcionista(client, empresa)
+
+    html = client.get('/admin/financeiro/vendas-pacote').data.decode('utf-8')
+    assert 'href="/admin/financeiro/vendas-pacote"' in html
+    assert 'href="/admin/financeiro/formas-pagamento"' in html
+    assert 'href="/admin/financeiro/categorias"' in html
+    assert 'href="/admin/financeiro/contas-a-pagar"' not in html
+    assert 'href="/admin/financeiro/contas-a-receber"' not in html
 
 
 def test_recepcao_acessa_dashboard_leads_e_financeiro(client):

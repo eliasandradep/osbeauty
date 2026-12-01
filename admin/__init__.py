@@ -47,11 +47,11 @@ _ADMIN_ONLY_ENDPOINTS = frozenset({
     'profissional_escala_add', 'profissional_escala_delete',
     'expediente_excluir',
     'boas_vindas',
-    'vendas_pacote', 'venda_pacote_nova', 'venda_pacote_detalhe',
-    'venda_pacote_usar_sessao', 'venda_pacote_cancelar',
+    # Contas a Pagar/Receber são cadastro estratégico — ficam de fora mesmo
+    # de quem tem financeiro_scope() == 'full' (recepção). Ver
+    # tests/test_perfil_recepcao.py::test_recepcao_nao_acessa_cadastros_estrategicos.
     'contas_pagar', 'conta_pagar_baixa', 'conta_pagar_excluir',
     'contas_receber', 'conta_receber_baixa', 'conta_receber_excluir',
-    'formas_pagamento', 'financeiro_categorias',
     'integracoes', 'integracoes_meta_conectar', 'integracoes_meta_callback',
     'integracoes_meta_desconectar',
     'integracoes_meta_ads_conectar',
@@ -69,6 +69,21 @@ _ADMIN_OU_RECEPCAO_ENDPOINTS = frozenset({
     'leads', 'lead_new', 'lead_detail', 'lead_convert', 'lead_delete',
     'lead_marcar_pessoal', 'lead_marcar_spam', 'lead_foto_serve',
     'financeiro',
+})
+
+# Endpoints liberados pra qualquer perfil com financeiro_scope() == 'full'
+# (hoje: administrador e recepção) — venda de pacote é uma operação de
+# balcão igual Comandas (que a recepção já acessa livremente, sem entrar
+# nessa lista por não ter restrição nenhuma por endpoint), e Formas de
+# Pagamento/Categorias Financeiras são cadastros de apoio a essa operação,
+# no mesmo espírito do acesso a catálogo que a recepção já tem (Serviços,
+# Produtos etc). Antes dessa lista existir, o menu já mostrava esses 3
+# links pra recepção (perm.financeiro == 'full'), mas a rota sempre dava
+# 403 — o link aparecia e nunca funcionava.
+_FINANCEIRO_FULL_ENDPOINTS = frozenset({
+    'vendas_pacote', 'venda_pacote_nova', 'venda_pacote_detalhe',
+    'venda_pacote_usar_sessao', 'venda_pacote_cancelar',
+    'formas_pagamento', 'financeiro_categorias',
 })
 
 
@@ -91,6 +106,10 @@ def _check_perfil_acesso():
     elif view in _ADMIN_OU_RECEPCAO_ENDPOINTS:
         from .permissions import tem_acesso_dashboard
         if not tem_acesso_dashboard():
+            abort(403)
+    elif view in _FINANCEIRO_FULL_ENDPOINTS:
+        from .permissions import financeiro_scope
+        if financeiro_scope() != 'full':
             abort(403)
     elif view in _CATALOGO_ENDPOINTS:
         from .permissions import tem_acesso_catalogo
