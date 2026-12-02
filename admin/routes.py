@@ -3617,23 +3617,45 @@ def financeiro_comandas():
         dt_ini=d_ini, dt_fim=d_fim, status_f=status_f)
 
 
-def _fechar_comanda(c, saldo_override=None):
+def _reconciliar_saldo_ajustado(c, novo_saldo):
+    """Sincroniza c.saldo_ajustado e o saldo da cliente vinculada com
+    `novo_saldo` (quanto da comanda está transferido pro saldo da cliente
+    agora — positivo = dívida, negativo = crédito, 0 = nada). Só aplica a
+    DIFERENÇA (delta) em relação ao que já estava transferido antes, nunca
+    o valor absoluto de novo — chamar isso mais de uma vez (ex: fechar e
+    depois registrar outro pagamento na mesma comanda já fechada) sem ser
+    delta-aware deixava uma "dívida transferida" obsoleta no saldo da
+    cliente mesmo com a comanda 100% paga (bug relatado: usuária fechou a
+    comanda com saldo devedor, a dívida foi transferida pro saldo dela, e
+    depois um pagamento cobrindo o total não atualizava esse saldo — a
+    comanda mostrava R$0,00 de saldo, mas o banner de dívida transferida e
+    o saldo da cliente continuavam acusando os R$100,00 antigos).
+
+    Chamado em todo ponto que fecha, reabre ou muda o saldo de uma comanda
+    já fechada: _fechar_comanda, _reabrir_comanda, _save_comanda e qualquer
+    rota que registra pagamento numa comanda que já está fechada."""
     from decimal import Decimal
+    if not c.cliente_id:
+        c.saldo_ajustado = novo_saldo if novo_saldo else None
+        return
+    antigo = c.saldo_ajustado if c.saldo_ajustado is not None else Decimal('0')
+    delta = novo_saldo - antigo
+    if delta != 0:
+        cl = c.cliente or db.session.get(Cliente, c.cliente_id)
+        if cl:
+            cl.saldo = (cl.saldo or Decimal('0')) - delta
+    c.saldo_ajustado = novo_saldo if novo_saldo else None
+
+
+def _fechar_comanda(c, saldo_override=None):
     saldo_rest = saldo_override if saldo_override is not None else c.saldo
-    if c.cliente_id and saldo_rest != 0:
-        cl = c.cliente
-        c.saldo_ajustado = saldo_rest
-        cl.saldo = (cl.saldo or Decimal('0')) - saldo_rest
+    _reconciliar_saldo_ajustado(c, saldo_rest)
     c.status = 'fechada'
     _sync_conta_receber(c)
 
 
 def _reabrir_comanda(c):
-    from decimal import Decimal
-    if c.saldo_ajustado is not None and c.cliente_id:
-        cl = c.cliente
-        cl.saldo = (cl.saldo or Decimal('0')) + c.saldo_ajustado
-        c.saldo_ajustado = None
+    _reconciliar_saldo_ajustado(c, 0)
     c.status = 'aberta'
 
 
@@ -3833,29 +3855,19 @@ def _save_comanda(c):
             if vpi.venda.status == 'concluido':
                 vpi.venda.status = 'ativo'
 
-    from decimal import Decimal
     if c.status == 'fechada' and c.saldo > 0 and not c.cliente_id:
         c.status = 'aberta'
         flash('Esta comanda ficaria com saldo devedor, mas não está vinculada a nenhum cliente '
               'cadastrado. Vincule um cliente antes de fechar, para a dívida poder ser cobrada depois.', 'error')
         return False
 
-    if c.status == 'fechada' and c.cliente_id:
-        # Transferir saldo (positivo = dívida, negativo = crédito) para o cliente ao fechar
-        novo_saldo_aj = c.saldo  # recalculado com novos itens e desconto
-        old_saldo_aj  = c.saldo_ajustado if c.saldo_ajustado is not None else Decimal('0')
-        delta = novo_saldo_aj - old_saldo_aj
-        if delta != 0:
-            cl = c.cliente or db.session.get(Cliente, c.cliente_id)
-            if cl:
-                cl.saldo = (cl.saldo or Decimal('0')) - delta
-            c.saldo_ajustado = novo_saldo_aj
-    elif c.status == 'aberta' and c.saldo_ajustado is not None and c.cliente_id:
+    if c.status == 'fechada':
+        # Transferir saldo (positivo = dívida, negativo = crédito) para o cliente ao
+        # fechar — recalculado com os itens/desconto atuais, sempre delta-aware.
+        _reconciliar_saldo_ajustado(c, c.saldo)
+    elif c.status == 'aberta':
         # Reverter transferência ao reabrir a comanda
-        cl = c.cliente or db.session.get(Cliente, c.cliente_id)
-        if cl:
-            cl.saldo = (cl.saldo or Decimal('0')) + c.saldo_ajustado
-        c.saldo_ajustado = None
+        _reconciliar_saldo_ajustado(c, 0)
 
     _sync_conta_receber(c)
     return True
@@ -3926,9 +3938,15 @@ def comanda_pagamento_add(comanda_id):
         )
         db.session.add(p)
 
-        # Auto-fechar e transferir saldo residual para conta do cliente
         saldo_restante = saldo_antes - valor
-        if saldo_restante <= 0:
+        if c.status == 'fechada':
+            # Comanda já fechada (ex: esta mesma baixa está completando um
+            # pagamento parcial anterior) — reconcilia o saldo transferido
+            # à cliente com o que sobra agora, não só quando zera.
+            _reconciliar_saldo_ajustado(c, saldo_restante)
+            _sync_conta_receber(c)
+        elif saldo_restante <= 0:
+            # Auto-fechar e transferir saldo residual para conta do cliente
             _fechar_comanda(c, saldo_override=saldo_restante)
 
         db.session.commit()
@@ -4272,7 +4290,6 @@ def contas_receber():
 @login_required
 def conta_receber_baixa(conta_id):
     from datetime import date as _date
-    from decimal import Decimal
     cr = db.get_or_404(ContaReceber, conta_id)
     forma  = request.form.get('forma_pagamento', '').strip()
     data_s = request.form.get('data_recebimento', _date.today().isoformat()).strip()
@@ -4296,16 +4313,10 @@ def conta_receber_baixa(conta_id):
                 comanda_id=comanda.id, forma_pagamento=forma,
                 valor=cr.valor, parcelas=1, data_pagamento=data_rec,
             ))
-            db.session.flush()
-            if comanda.status == 'fechada' and comanda.cliente_id:
-                old_aj  = comanda.saldo_ajustado if comanda.saldo_ajustado is not None else Decimal('0')
-                novo_aj = comanda.saldo
-                delta   = novo_aj - old_aj
-                if delta != 0:
-                    cl = comanda.cliente
-                    if cl:
-                        cl.saldo = (cl.saldo or Decimal('0')) - delta
-                    comanda.saldo_ajustado = novo_aj
+            db.session.flush()  # garante que comanda.saldo já reflita o pagamento acima
+            if comanda.status == 'fechada':
+                _reconciliar_saldo_ajustado(comanda, comanda.saldo)
+                _sync_conta_receber(comanda)
 
     db.session.commit()
     flash('Recebimento registrado com sucesso.', 'success')
@@ -4874,8 +4885,18 @@ def api_comanda_pag_add(comanda_id):
         parcelas=int(pl.get('parcelas', 1) or 1), data_pagamento=_date.today(),
     )
     db.session.add(p)
-    # Não fecha automaticamente: o fechamento (e transferência de saldo/crédito ao cliente)
-    # ocorre apenas quando o usuário salva explicitamente com status "fechada".
+    # Não fecha automaticamente uma comanda aberta: o fechamento (e a primeira
+    # transferência de saldo/crédito ao cliente) só ocorre quando o usuário
+    # salva explicitamente com status "fechada". Mas se a comanda JÁ estava
+    # fechada, o saldo transferido à cliente precisa acompanhar esse novo
+    # pagamento na hora — senão fica uma dívida/crédito obsoleto no saldo
+    # dela mesmo com a comanda 100% quitada (bug real: baixa dada certinha
+    # na comanda, mas o "saldo devedor" da cliente continuava acusando o
+    # valor antigo).
+    if c.status == 'fechada':
+        saldo_restante = saldo_antes - valor
+        _reconciliar_saldo_ajustado(c, saldo_restante)
+        _sync_conta_receber(c)
     db.session.commit()
     return jsonify({'ok': True, 'comanda': _comanda_to_json(c)})
 
