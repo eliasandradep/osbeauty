@@ -1,7 +1,7 @@
 """Cashback pra clientes: ao fechar uma comanda, o usuário pode marcar
 'gerar cashback' informando uma porcentagem (sobre o valor líquido da
 comanda — total menos desconto manual). Cada comanda geradora cria uma
-linha em CashbackCliente, válida por 12 meses a partir da DATA DA COMANDA.
+linha em CashbackCliente, válida por 30 dias corridos a partir da DATA DA COMANDA.
 O saldo "disponível" da cliente (Cliente.cashback_percentual_disponivel)
 é sempre a soma das linhas não usadas e ainda não vencidas — uma linha
 some do total sozinha ao vencer, sem job nenhum.
@@ -86,7 +86,7 @@ def test_fechar_comanda_com_cashback_gera_entrada_valida_por_12_meses(client):
     assert float(cb.percentual) == 5.0
     assert float(cb.valor_gerado) == 25.0  # 5% de 500
     assert cb.criado_em == c.data
-    assert cb.data_expiracao == c.data.replace(year=c.data.year + 1)
+    assert cb.data_expiracao == c.data + timedelta(days=30)
     assert c.cashback_gerar is True
     assert float(c.cashback_gerar_percentual) == 5.0
     assert float(cliente.cashback_percentual_disponivel) == 5.0

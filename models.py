@@ -886,8 +886,8 @@ class Comanda(db.Model):
 
 class CashbackCliente(db.Model):
     """Uma linha por comanda que concedeu cashback a uma cliente — nunca um
-    saldo único acumulado, porque cada linha tem sua própria validade de 12
-    meses (criado_em = data da comanda geradora). O saldo "disponível" da
+    saldo único acumulado, porque cada linha tem sua própria validade de 30
+    dias corridos (criado_em = data da comanda geradora). O saldo "disponível" da
     cliente (ver Cliente.cashback_percentual_disponivel) é sempre a soma
     das linhas com usado=False e data_expiracao ainda não vencida — uma
     linha some da soma sozinha ao vencer ou ao ser usada, sem precisar de

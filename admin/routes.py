@@ -3660,13 +3660,8 @@ def _reabrir_comanda(c):
     c.status = 'aberta'
 
 
-def _data_mais_12_meses(d):
-    """Mesmo dia/mês, ano seguinte — só cai pro dia 28 em 29/fev de ano não
-    bissexto (único caso em que 'mesmo dia, ano seguinte' não existe)."""
-    try:
-        return d.replace(year=d.year + 1)
-    except ValueError:
-        return d.replace(year=d.year + 1, day=28)
+def _data_mais_30_dias(d):
+    return d + timedelta(days=30)
 
 
 def _reverter_cashback(c):
@@ -3735,12 +3730,12 @@ def _processar_cashback(c):
             entrada_gerada.percentual = pct_gerar
             entrada_gerada.valor_gerado = valor_ger
             entrada_gerada.criado_em = c.data
-            entrada_gerada.data_expiracao = _data_mais_12_meses(c.data)
+            entrada_gerada.data_expiracao = _data_mais_30_dias(c.data)
         else:
             db.session.add(CashbackCliente(
                 empresa_id=c.empresa_id, cliente_id=c.cliente_id, comanda_gerador_id=c.id,
                 percentual=pct_gerar, valor_gerado=valor_ger,
-                criado_em=c.data, data_expiracao=_data_mais_12_meses(c.data),
+                criado_em=c.data, data_expiracao=_data_mais_30_dias(c.data),
             ))
         c.cashback_gerar = True
         c.cashback_gerar_percentual = pct_gerar
