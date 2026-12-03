@@ -103,11 +103,52 @@
       <div class="form-row">
         <div class="form-group">
           <label>Desconto (R$)</label>
-          <input type="text" name="desconto" class="moeda-br" placeholder="0,00"
+          <input type="text" name="desconto" class="moeda-br" placeholder="0,00" id="descontoInput"
                  value="{{ '%.2f'|format(c.desconto)|replace('.', ',') if c and c.desconto else '' }}"
                  {% if readonly %}disabled{% endif %} />
         </div>
         <div class="form-group"></div>
+      </div>
+
+      {% if c and c.cliente %}
+      {% set pct_disp = c.cliente.cashback_percentual_disponivel %}
+      {% set ja_usado = c.cashback_usar_percentual %}
+      {% if pct_disp > 0 or ja_usado %}
+      <div class="form-group" style="display:flex;align-items:center;justify-content:space-between;gap:.6rem;
+                  background:#ecfdf5;border:1px solid #6ee7b7;border-radius:7px;padding:.55rem .75rem">
+        <div>
+          <div style="font-size:.82rem;font-weight:600;color:#065f46">
+            Cashback disponível: {{ '%.2f'|format(ja_usado or pct_disp)|replace('.', ',') }}%
+          </div>
+          <div style="font-size:.74rem;color:#047857">Aplica como desconto sobre o valor da comanda.</div>
+        </div>
+        <label style="display:flex;align-items:center;gap:.4rem;cursor:pointer;white-space:nowrap">
+          <input type="checkbox" name="cashback_usar" id="cashbackUsarChk" value="1"
+                 {% if ja_usado %}checked{% endif %} onchange="recalc()"
+                 style="width:auto" {% if readonly %}disabled{% endif %} />
+          <span style="font-size:.82rem;font-weight:500">Aplicar cashback</span>
+        </label>
+      </div>
+      {% endif %}
+      {% endif %}
+
+      <div class="form-group" style="display:flex;align-items:center;gap:.5rem">
+        <input type="checkbox" name="cashback_gerar" id="cashbackGerarChk" value="1"
+               {% if c and c.cashback_gerar %}checked{% endif %}
+               onchange="toggleCashbackGerar(this.checked)"
+               style="width:auto" {% if readonly %}disabled{% endif %} />
+        <label for="cashbackGerarChk" style="margin:0;font-weight:500;cursor:pointer">
+          Gerar cashback pra cliente nesta comanda
+        </label>
+      </div>
+      <div class="form-group" id="cashbackPctWrap" style="{% if not (c and c.cashback_gerar) %}display:none{% endif %}">
+        <label>Percentual de cashback (%)</label>
+        <input type="text" name="cashback_gerar_percentual" id="cashbackPctInput" class="moeda-br" placeholder="0,00"
+               value="{{ '%.2f'|format(c.cashback_gerar_percentual)|replace('.', ',') if c and c.cashback_gerar_percentual else '' }}"
+               {% if readonly %}disabled{% endif %} />
+        <span style="font-size:.72rem;color:var(--text-muted)">
+          Válido por 12 meses a partir da data desta comanda.
+        </span>
       </div>
 
       <div class="form-group">
@@ -299,6 +340,12 @@
             R$ {{ '%.2f'|format(c.desconto if c and c.desconto else 0)|replace('.', ',') }}
           </td>
         </tr>
+        <tr style="{% if not (c and c.cashback_usar_valor) %}display:none{% endif %}">
+          <td style="padding:.35rem 0;color:#047857">Cashback aplicado</td>
+          <td id="resumo_cashback" style="text-align:right;color:#047857;font-size:.83rem">
+            R$ {{ '%.2f'|format(c.cashback_usar_valor)|replace('.', ',') if c and c.cashback_usar_valor else '0,00' }}
+          </td>
+        </tr>
         <tr>
           <td style="padding:.35rem 0;color:var(--text-muted)">Pago</td>
           <td style="text-align:right;color:#15803d;font-variant-numeric:tabular-nums">
@@ -339,6 +386,13 @@
         {% else %}
           Crédito transferido ao cliente: R$ {{ '%.2f'|format(-c.saldo_ajustado)|replace('.', ',') }}
         {% endif %}
+      </div>
+      {% endif %}
+      {% if c and c.cashback_gerar and c.cashback_gerado %}
+      <div style="margin-top:.5rem;font-size:.79rem;color:#047857">
+        Cashback gerado pra cliente: {{ '%.2f'|format(c.cashback_gerar_percentual)|replace('.', ',') }}%
+        (R$ {{ '%.2f'|format(c.cashback_gerado.valor_gerado)|replace('.', ',') }}) —
+        válido até {{ c.cashback_gerado.data_expiracao.strftime('%d/%m/%Y') }}
       </div>
       {% endif %}
     </div>
@@ -481,6 +535,15 @@
 // ── Recálculo dinâmico do Resumo ─────────────────────────────────────────────
 var _VALOR_PAGO = {{ (c.valor_pago | float) if c else 0 }};
 var PODE_VER_COMISSAO = {{ 'true' if perm.comissoes == 'all' else 'false' }};
+// % de cashback a considerar no preview se "Aplicar cashback" estiver marcado:
+// o que JÁ foi aplicado nesta comanda (snapshot) se houver, senão o que a
+// cliente tem disponível agora (fica 0 se ainda não tem cliente vinculada).
+var CASHBACK_PCT_PARA_APLICAR = {{ (c.cashback_usar_percentual if c and c.cashback_usar_percentual
+    else (c.cliente.cashback_percentual_disponivel if c and c.cliente else 0)) | float }};
+
+function toggleCashbackGerar(on) {
+  document.getElementById('cashbackPctWrap').style.display = on ? '' : 'none';
+}
 
 function recalc() {
   var subtotal = 0;
@@ -493,15 +556,28 @@ function recalc() {
   });
   var dInp = document.querySelector('[name="desconto"]');
   var desconto = parseFloat((dInp ? dInp.value : '0').replace(',', '.')) || 0;
-  var saldo = subtotal - desconto - _VALOR_PAGO;
+  var cashbackChk = document.getElementById('cashbackUsarChk');
+  var cashbackValor = (cashbackChk && cashbackChk.checked)
+    ? (subtotal - desconto) * CASHBACK_PCT_PARA_APLICAR / 100 : 0;
+  var saldo = subtotal - desconto - cashbackValor - _VALOR_PAGO;
   window._SALDO_ATUAL = saldo;
 
   var fmt = function(n) { return 'R$ ' + n.toFixed(2).replace('.', ','); };
-  var elS = document.getElementById('resumo_subtotal');
-  var elD = document.getElementById('resumo_desconto');
-  var elR = document.getElementById('resumo_saldo');
+  var elS  = document.getElementById('resumo_subtotal');
+  var elD  = document.getElementById('resumo_desconto');
+  var elCb = document.getElementById('resumo_cashback');
+  var elR  = document.getElementById('resumo_saldo');
   if (elS) elS.textContent = fmt(subtotal);
   if (elD) elD.textContent = fmt(desconto);
+  if (elCb) {
+    var linha = elCb.closest('tr');
+    if (cashbackValor > 0) {
+      elCb.textContent = fmt(cashbackValor);
+      if (linha) linha.style.display = '';
+    } else if (linha) {
+      linha.style.display = 'none';
+    }
+  }
   if (elR) {
     elR.textContent = fmt(saldo);
     elR.style.color = saldo > 0 ? '#b45309' : '#15803d';

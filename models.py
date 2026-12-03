@@ -850,6 +850,14 @@ class Comanda(db.Model):
     observacoes     = db.Column(db.Text)
     status          = db.Column(db.String(10), default='aberta')
     saldo_ajustado  = db.Column(db.Numeric(10, 2), nullable=True)  # valor transferido ao saldo do cliente no fechamento
+    # Cashback — ver CashbackCliente. cashback_gerar(_percentual): esta
+    # comanda concede X% de cashback à cliente ao fechar. cashback_usar_*:
+    # snapshot do que foi resgatado do saldo acumulado da cliente nesta
+    # comanda (desconta do valor cobrado, ver saldo abaixo).
+    cashback_gerar            = db.Column(db.Boolean, default=False)
+    cashback_gerar_percentual = db.Column(db.Numeric(5, 2), nullable=True)
+    cashback_usar_percentual  = db.Column(db.Numeric(5, 2), nullable=True)
+    cashback_usar_valor       = db.Column(db.Numeric(10, 2), nullable=True)
     created_at      = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at      = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     empresa_id      = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=True)
@@ -873,7 +881,39 @@ class Comanda(db.Model):
 
     @property
     def saldo(self):
-        return self.valor_total - (self.desconto or 0) - self.valor_pago
+        return self.valor_total - (self.desconto or 0) - (self.cashback_usar_valor or 0) - self.valor_pago
+
+
+class CashbackCliente(db.Model):
+    """Uma linha por comanda que concedeu cashback a uma cliente — nunca um
+    saldo único acumulado, porque cada linha tem sua própria validade de 12
+    meses (criado_em = data da comanda geradora). O saldo "disponível" da
+    cliente (ver Cliente.cashback_percentual_disponivel) é sempre a soma
+    das linhas com usado=False e data_expiracao ainda não vencida — uma
+    linha some da soma sozinha ao vencer ou ao ser usada, sem precisar de
+    nenhum job agendado de expiração.
+
+    Resgate (usar): quando uma comanda aplica o cashback acumulado da
+    cliente como desconto, TODAS as linhas então disponíveis são marcadas
+    usado=True com comanda_uso_id apontando pra essa comanda — tudo ou
+    nada, igual ao botão único "Aplicar cashback" da tela. Reabrir ou
+    excluir essa comanda desfaz (usado=False, comanda_uso_id=None)."""
+    __tablename__ = 'cashback_clientes'
+    id                 = db.Column(db.Integer, primary_key=True)
+    empresa_id         = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=True)
+    cliente_id         = db.Column(db.Integer, db.ForeignKey('clientes.id'), nullable=False)
+    comanda_gerador_id = db.Column(db.Integer, db.ForeignKey('comandas.id'), nullable=False)
+    percentual         = db.Column(db.Numeric(5, 2), nullable=False)
+    valor_gerado       = db.Column(db.Numeric(10, 2), nullable=False)
+    criado_em          = db.Column(db.Date, nullable=False)
+    data_expiracao     = db.Column(db.Date, nullable=False)
+    usado              = db.Column(db.Boolean, default=False)
+    comanda_uso_id     = db.Column(db.Integer, db.ForeignKey('comandas.id'), nullable=True)
+
+    cliente         = db.relationship('Cliente', foreign_keys=[cliente_id], backref='cashbacks')
+    comanda_gerador = db.relationship('Comanda', foreign_keys=[comanda_gerador_id],
+                                       backref=db.backref('cashback_gerado', uselist=False))
+    comanda_uso     = db.relationship('Comanda', foreign_keys=[comanda_uso_id], backref='cashbacks_usados')
 
 
 class ComandaItem(db.Model):
@@ -1071,6 +1111,24 @@ class Cliente(db.Model):
     created_at       = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at       = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     empresa_id       = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=True)
+
+    def _cashbacks_validos(self):
+        from datetime import date
+        hoje = date.today()
+        return [cb for cb in self.cashbacks if not cb.usado and cb.data_expiracao >= hoje]
+
+    @property
+    def cashback_percentual_disponivel(self):
+        from decimal import Decimal
+        return sum((cb.percentual for cb in self._cashbacks_validos()), Decimal('0'))
+
+    @property
+    def cashback_valor_disponivel(self):
+        """Informativo: soma do valor (R$) que cada cashback válido gerou
+        na época — não é "quanto ela resgata agora" (isso depende do valor
+        líquido da comanda em que for aplicado, ver cashback_percentual_disponivel)."""
+        from decimal import Decimal
+        return sum((cb.valor_gerado for cb in self._cashbacks_validos()), Decimal('0'))
 
 
 # ── Pacotes ───────────────────────────────────────────────────────────────────

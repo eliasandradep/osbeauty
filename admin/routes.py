@@ -20,7 +20,7 @@ from models import (db, User, Lead, Setting, PageView, ROLES,
                     Cliente, AnamneseCapilar, AnamneseCorporal,
                     Categoria, Unidade, Profissional, Servico,
                     Agendamento, AgendamentoHistorico, BloqueioAgenda, ComissaoProfissional,
-                    Expediente, ExpedienteDia, Comanda, ComandaItem, PagamentoComanda,
+                    Expediente, ExpedienteDia, Comanda, ComandaItem, PagamentoComanda, CashbackCliente,
                     Pacote, PacoteItem, VendaPacote, VendaPacoteItem,
                     EscalaProfissionalUnidade, RecebimentoCliente,
                     ContaPagar, ContaReceber, FormaPagamento,
@@ -3656,7 +3656,99 @@ def _fechar_comanda(c, saldo_override=None):
 
 def _reabrir_comanda(c):
     _reconciliar_saldo_ajustado(c, 0)
+    _reverter_cashback(c)
     c.status = 'aberta'
+
+
+def _data_mais_12_meses(d):
+    """Mesmo dia/mês, ano seguinte — só cai pro dia 28 em 29/fev de ano não
+    bissexto (único caso em que 'mesmo dia, ano seguinte' não existe)."""
+    try:
+        return d.replace(year=d.year + 1)
+    except ValueError:
+        return d.replace(year=d.year + 1, day=28)
+
+
+def _reverter_cashback(c):
+    """Desfaz os dois efeitos de cashback desta comanda: apaga o cashback
+    que ela gerou (se gerou) e devolve (usado=False) o cashback que ela
+    consumiu de volta pra cliente (se usou) — chamado ao reabrir ou excluir
+    a comanda, nos dois casos porque os efeitos não fazem mais sentido."""
+    gerado = CashbackCliente.query.filter_by(comanda_gerador_id=c.id).first()
+    if gerado:
+        db.session.delete(gerado)
+    for cb in CashbackCliente.query.filter_by(comanda_uso_id=c.id).all():
+        cb.usado = False
+        cb.comanda_uso_id = None
+    c.cashback_gerar = False
+    c.cashback_gerar_percentual = None
+    c.cashback_usar_percentual = None
+    c.cashback_usar_valor = None
+
+
+def _processar_cashback(c):
+    """Lê cashback_gerar/cashback_gerar_percentual/cashback_usar do form e
+    aplica os dois efeitos independentes (uma comanda pode gerar E usar
+    cashback ao mesmo tempo) — só chamado quando c.status == 'fechada'
+    (ver _save_comanda). Ambos são idempotentes: resalvar a mesma comanda
+    sem mudar nada não duplica nem re-executa o que já foi feito."""
+    from decimal import Decimal, InvalidOperation
+    valor_liquido = c.valor_total - (c.desconto or Decimal('0'))
+
+    # ── Resgatar (usar) o cashback já acumulado da cliente nesta comanda ──
+    # Calculado ANTES de "gerar" abaixo, pra não deixar a cliente resgatar
+    # na mesma hora o cashback que essa própria comanda está gerando.
+    quer_usar   = bool(request.form.get('cashback_usar')) and bool(c.cliente_id)
+    ja_aplicado = CashbackCliente.query.filter_by(comanda_uso_id=c.id).first() is not None
+    if quer_usar and not ja_aplicado:
+        cliente = c.cliente or db.session.get(Cliente, c.cliente_id)
+        pct_disp = cliente.cashback_percentual_disponivel if cliente else Decimal('0')
+        if pct_disp > 0:
+            for cb in cliente._cashbacks_validos():
+                cb.usado = True
+                cb.comanda_uso_id = c.id
+            c.cashback_usar_percentual = pct_disp
+            c.cashback_usar_valor = (valor_liquido * pct_disp / Decimal('100')).quantize(Decimal('0.01'))
+    elif not quer_usar and ja_aplicado:
+        for cb in CashbackCliente.query.filter_by(comanda_uso_id=c.id).all():
+            cb.usado = False
+            cb.comanda_uso_id = None
+        c.cashback_usar_percentual = None
+        c.cashback_usar_valor = None
+
+    # ── Gerar (conceder) cashback desta comanda pra cliente ──
+    quer_gerar = bool(request.form.get('cashback_gerar')) and bool(c.cliente_id)
+    pct_gerar = None
+    if quer_gerar:
+        try:
+            pct_gerar = Decimal(_parse_valor_br(request.form.get('cashback_gerar_percentual', '')))
+        except InvalidOperation:
+            pct_gerar = None
+        if not pct_gerar or pct_gerar <= 0:
+            quer_gerar = False
+            pct_gerar = None
+
+    entrada_gerada = CashbackCliente.query.filter_by(comanda_gerador_id=c.id).first()
+    if quer_gerar:
+        valor_ger = (valor_liquido * pct_gerar / Decimal('100')).quantize(Decimal('0.01'))
+        if entrada_gerada:
+            entrada_gerada.percentual = pct_gerar
+            entrada_gerada.valor_gerado = valor_ger
+            entrada_gerada.criado_em = c.data
+            entrada_gerada.data_expiracao = _data_mais_12_meses(c.data)
+        else:
+            db.session.add(CashbackCliente(
+                empresa_id=c.empresa_id, cliente_id=c.cliente_id, comanda_gerador_id=c.id,
+                percentual=pct_gerar, valor_gerado=valor_ger,
+                criado_em=c.data, data_expiracao=_data_mais_12_meses(c.data),
+            ))
+        c.cashback_gerar = True
+        c.cashback_gerar_percentual = pct_gerar
+    else:
+        if entrada_gerada:
+            db.session.delete(entrada_gerada)
+        c.cashback_gerar = False
+        c.cashback_gerar_percentual = None
 
 
 @admin_bp.route('/financeiro/comandas/nova', methods=['GET', 'POST'])
@@ -3861,13 +3953,24 @@ def _save_comanda(c):
               'cadastrado. Vincule um cliente antes de fechar, para a dívida poder ser cobrada depois.', 'error')
         return False
 
+    if c.id is None:
+        # Comanda nova (comanda_nova()) ainda não tem id — cashback precisa
+        # de um comanda_gerador_id/comanda_uso_id real pra gravar qualquer
+        # linha em CashbackCliente, então garante o flush antes de mexer
+        # nisso logo abaixo. Itens já foram anexados a c.itens acima, vêm
+        # junto em cascata.
+        db.session.add(c)
+        db.session.flush()
+
     if c.status == 'fechada':
         # Transferir saldo (positivo = dívida, negativo = crédito) para o cliente ao
         # fechar — recalculado com os itens/desconto atuais, sempre delta-aware.
         _reconciliar_saldo_ajustado(c, c.saldo)
+        _processar_cashback(c)
     elif c.status == 'aberta':
         # Reverter transferência ao reabrir a comanda
         _reconciliar_saldo_ajustado(c, 0)
+        _reverter_cashback(c)
 
     _sync_conta_receber(c)
     return True
@@ -4016,6 +4119,11 @@ def comanda_excluir(comanda_id):
             for p in c.pagamentos:
                 if p.forma_pagamento == 'saldo_cliente':
                     cl.saldo = (cl.saldo or Decimal('0')) + p.valor
+
+    # Desfaz o cashback desta comanda (apaga o que ela gerou, devolve o que
+    # ela consumiu do saldo da cliente) — precisa rodar antes de excluir,
+    # já que CashbackCliente referencia esta comanda.
+    _reverter_cashback(c)
 
     # Se a comanda é de venda de pacote, exclui a venda e desvincula as sessões
     venda = getattr(c, 'venda_pacote', None)

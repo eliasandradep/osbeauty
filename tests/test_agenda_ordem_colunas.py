@@ -90,7 +90,13 @@ def test_ordem_e_por_usuario_nao_global(client):
     client.post('/admin/agenda/ordem-colunas', json={'ordem': [profs[2].id, profs[0].id, profs[1].id]})
     client.get('/admin/logout')
 
-    user2 = User(name='Admin2', username=f'admin2{empresa.id}', email=f'admin2{empresa.id}@teste.com',
+    # Separador (hífen) de propósito entre "admin2" e o id: sem ele, pra uma
+    # empresa com id=48 este e-mail vira "admin248@teste.com" — literalmente
+    # idêntico ao que outro teste qualquer gera pra uma empresa de id=248
+    # (padrão f'admin{empresa.id}@teste.com', usado em quase todo teste deste
+    # projeto). Colisão real já vista: UNIQUE constraint failed: users.email,
+    # dependendo só de quantos testes rodam antes deste no mesmo processo.
+    user2 = User(name='Admin2', username=f'admin2-{empresa.id}', email=f'admin2-{empresa.id}@teste.com',
                  empresa_id=empresa.id, role='empresa_admin')
     user2.set_password('senha123')
     db.session.add(user2)

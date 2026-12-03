@@ -564,6 +564,11 @@ with app.app_context():
     _safe_add_col('agendamentos',  'unidade_id',      'INTEGER REFERENCES unidades(id)')
     _safe_add_col('clientes',      'saldo',           'NUMERIC(10,2) DEFAULT 0')
     _safe_add_col('comandas',      'saldo_ajustado',  'NUMERIC(10,2)')
+    _safe_add_col('comandas',      'cashback_gerar',
+                  'BOOLEAN DEFAULT FALSE' if _pg else 'INTEGER DEFAULT 0')
+    _safe_add_col('comandas',      'cashback_gerar_percentual', 'NUMERIC(5,2)')
+    _safe_add_col('comandas',      'cashback_usar_percentual',  'NUMERIC(5,2)')
+    _safe_add_col('comandas',      'cashback_usar_valor',       'NUMERIC(10,2)')
     _safe_add_col('comanda_itens', 'venda_pacote_item_id',
                   'INTEGER REFERENCES venda_pacote_itens(id)' if _pg else 'INTEGER')
     _safe_add_col('comanda_itens', 'profissional_id',
