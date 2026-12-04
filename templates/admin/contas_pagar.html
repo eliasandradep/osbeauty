@@ -162,6 +162,16 @@
               Dar Baixa
             </button>
             {% endif %}
+            <button type="button" class="btn-secondary" style="padding:.25rem .7rem;font-size:.8rem"
+              data-id="{{ cp.id }}" data-descricao="{{ cp.descricao|e }}"
+              data-valor="{{ '%.2f'|format(cp.valor)|replace('.', ',') }}"
+              data-vencimento="{{ cp.vencimento.isoformat() }}"
+              data-categoria="{{ cp.categoria_id or '' }}" data-unidade="{{ cp.unidade_id or '' }}"
+              data-fornecedor="{{ cp.fornecedor|e if cp.fornecedor else '' }}"
+              data-observacoes="{{ cp.observacoes|e if cp.observacoes else '' }}"
+              onclick="abrirEditar(this.dataset)">
+              Editar
+            </button>
             {% if perm.admin %}
             <form method="POST" action="{{ url_for('admin.conta_pagar_excluir', conta_id=cp.id) }}"
                   onsubmit="return confirm('Excluir esta conta?')">
@@ -247,6 +257,65 @@
   </div>
 </div>
 
+<!-- Modal: Editar Conta a Pagar -->
+<div id="modalEditarConta" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center">
+  <div class="card" style="width:100%;max-width:480px;padding:1.5rem;position:relative">
+    <button type="button" onclick="document.getElementById('modalEditarConta').style.display='none'"
+            style="position:absolute;top:.8rem;right:.8rem;background:none;border:none;font-size:1.3rem;cursor:pointer;color:var(--text-muted)">✕</button>
+    <h3 style="margin:0 0 1.2rem;font-size:1rem;font-weight:600">Editar Conta a Pagar</h3>
+    <form id="formEditarConta" method="POST">
+      <div class="form-group">
+        <label>Descrição <span class="required">*</span></label>
+        <input type="text" name="descricao" id="editDescricao" required placeholder="Ex: Aluguel, Material..." />
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.8rem">
+        <div class="form-group">
+          <label>Valor (R$) <span class="required">*</span></label>
+          <input type="text" name="valor" id="editValor" class="moeda-br" required placeholder="0,00" />
+        </div>
+        <div class="form-group">
+          <label>Vencimento <span class="required">*</span></label>
+          <input type="date" name="vencimento" id="editVencimento" required />
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:.8rem">
+        <div class="form-group">
+          <label>Categoria</label>
+          <select name="categoria_id" id="editCategoria">
+            <option value="">— Selecionar —</option>
+            {% for cat in categorias_fin %}
+            <option value="{{ cat.id }}">{{ cat.nome }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Fornecedor</label>
+          <input type="text" name="fornecedor" id="editFornecedor" placeholder="Nome do fornecedor..." />
+        </div>
+      </div>
+      {% if unidades_list|length > 1 %}
+      <div class="form-group">
+        <label>Unidade</label>
+        <select name="unidade_id" id="editUnidade">
+          <option value="">— Selecionar —</option>
+          {% for u in unidades_list %}
+          <option value="{{ u.id }}">{{ u.label() }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="form-group">
+        <label>Observações</label>
+        <textarea name="observacoes" id="editObservacoes" rows="2" placeholder="Opcional..."></textarea>
+      </div>
+      <div style="display:flex;gap:.7rem;justify-content:flex-end;margin-top:.5rem">
+        <button type="button" class="btn-secondary" onclick="document.getElementById('modalEditarConta').style.display='none'">Cancelar</button>
+        <button type="submit" class="btn-primary">Salvar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <!-- Modal: Dar Baixa -->
 <div id="modalBaixa" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:1000;align-items:center;justify-content:center">
   <div class="card" style="width:100%;max-width:380px;padding:1.5rem;position:relative">
@@ -279,6 +348,19 @@
 </div>
 
 <script>
+function abrirEditar(data) {
+  document.getElementById('formEditarConta').action = '/admin/financeiro/contas-a-pagar/' + data.id + '/editar';
+  document.getElementById('editDescricao').value = data.descricao || '';
+  document.getElementById('editValor').value = data.valor || '';
+  document.getElementById('editVencimento').value = data.vencimento || '';
+  document.getElementById('editCategoria').value = data.categoria || '';
+  var editUnidade = document.getElementById('editUnidade');
+  if (editUnidade) editUnidade.value = data.unidade || '';
+  document.getElementById('editFornecedor').value = data.fornecedor || '';
+  document.getElementById('editObservacoes').value = data.observacoes || '';
+  document.getElementById('modalEditarConta').style.display = 'flex';
+}
+
 function abrirBaixa(id, desc, valor) {
   document.getElementById('baixaDesc').textContent = desc + ' — R$ ' + valor;
   document.getElementById('formBaixa').action = '/admin/financeiro/contas-a-pagar/' + id + '/pagar';

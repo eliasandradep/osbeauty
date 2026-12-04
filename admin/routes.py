@@ -4285,6 +4285,38 @@ def contas_pagar():
                            categorias_fin=categorias_fin, unidades_list=unidades_list)
 
 
+@admin_bp.route('/financeiro/contas-a-pagar/<int:conta_id>/editar', methods=['POST'])
+@login_required
+def conta_pagar_editar(conta_id):
+    from datetime import date as _date
+    cp = tq(ContaPagar).filter_by(id=conta_id).first_or_404()
+    desc     = request.form.get('descricao', '').strip()
+    valor_s  = _parse_valor_br(request.form.get('valor', ''))
+    venc_s   = request.form.get('vencimento', '').strip()
+    cat_id_s = request.form.get('categoria_id', '').strip()
+    uni_id_s = request.form.get('unidade_id', '').strip()
+    forn     = request.form.get('fornecedor', '').strip() or None
+    obs      = request.form.get('observacoes', '').strip() or None
+    if not desc or not valor_s or not venc_s:
+        flash('Preencha descrição, valor e vencimento.', 'error')
+    else:
+        try:
+            from decimal import Decimal
+            cp.descricao     = desc
+            cp.valor          = Decimal(valor_s)
+            cp.vencimento     = _date.fromisoformat(venc_s)
+            cp.categoria_id   = int(cat_id_s) if cat_id_s else None
+            cp.unidade_id     = int(uni_id_s) if uni_id_s else None
+            cp.fornecedor     = forn
+            cp.observacoes    = obs
+            db.session.commit()
+            flash('Conta a pagar atualizada.', 'success')
+        except Exception:
+            db.session.rollback()
+            flash('Dados inválidos.', 'error')
+    return redirect(url_for('admin.contas_pagar'))
+
+
 @admin_bp.route('/financeiro/contas-a-pagar/<int:conta_id>/pagar', methods=['POST'])
 @login_required
 def conta_pagar_baixa(conta_id):
@@ -4389,6 +4421,41 @@ def contas_receber():
                            total_pendente=total_pendente, total_recebido=total_recebido,
                            per_page=per_page, per_page_options=_CONTAS_PER_PAGE_OPTIONS,
                            clientes_list=clientes_list, categorias_fin=categorias_fin, unidades_list=unidades_list)
+
+
+@admin_bp.route('/financeiro/contas-a-receber/<int:conta_id>/editar', methods=['POST'])
+@login_required
+def conta_receber_editar(conta_id):
+    from datetime import date as _date
+    cr = tq(ContaReceber).filter_by(id=conta_id).first_or_404()
+    if cr.comanda_id:
+        flash('Contas geradas automaticamente a partir de uma comanda não podem ser editadas aqui.', 'error')
+        return redirect(url_for('admin.contas_receber'))
+    desc     = request.form.get('descricao', '').strip()
+    valor_s  = _parse_valor_br(request.form.get('valor', ''))
+    venc_s   = request.form.get('vencimento', '').strip()
+    cli_s    = request.form.get('cliente_id', '').strip()
+    cat_id_s = request.form.get('categoria_id', '').strip()
+    uni_id_s = request.form.get('unidade_id', '').strip()
+    obs      = request.form.get('observacoes', '').strip() or None
+    if not desc or not valor_s or not venc_s:
+        flash('Preencha descrição, valor e vencimento.', 'error')
+    else:
+        try:
+            from decimal import Decimal
+            cr.descricao    = desc
+            cr.valor         = Decimal(valor_s)
+            cr.vencimento    = _date.fromisoformat(venc_s)
+            cr.cliente_id    = int(cli_s) if cli_s else None
+            cr.categoria_id  = int(cat_id_s) if cat_id_s else None
+            cr.unidade_id    = int(uni_id_s) if uni_id_s else None
+            cr.observacoes   = obs
+            db.session.commit()
+            flash('Conta a receber atualizada.', 'success')
+        except Exception:
+            db.session.rollback()
+            flash('Dados inválidos.', 'error')
+    return redirect(url_for('admin.contas_receber'))
 
 
 @admin_bp.route('/financeiro/contas-a-receber/<int:conta_id>/receber', methods=['POST'])
