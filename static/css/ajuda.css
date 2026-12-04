@@ -77,13 +77,14 @@ body.sidebar--collapsed .ajuda-dot { display: none !important; }
   margin: .8rem 0; padding: .6rem .9rem; background: var(--content-bg);
   border-left: 3px solid var(--border); color: var(--text-muted); font-size: .85rem;
 }
-.ajuda-doc figure { margin: .7rem 0 1.2rem; }
-.ajuda-doc figure img {
-  width: 100%; height: auto; display: block; cursor: zoom-in;
+.ajuda-doc img {
+  max-width: 100%; height: auto; display: block; cursor: zoom-in;
   border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+  margin: .7rem 0 .3rem;
 }
-.ajuda-doc figcaption { font-size: .8rem; color: var(--text-muted); margin-top: .4rem; }
 .ajuda-doc em { color: var(--text-muted); font-size: .85rem; }
+.ajuda-doc table { display: block; max-width: 100%; overflow-x: auto; }
+.ajuda-doc pre { max-width: 100%; overflow-x: auto; }
 
 .ajuda-aviso {
   background: #FEF3C7; border: 1px solid #F59E0B; border-radius: var(--radius);
