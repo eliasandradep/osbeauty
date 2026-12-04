@@ -1,0 +1,60 @@
+{% extends 'admin/base.html' %}
+{% block title %}{{ manual.titulo if manual else 'Manual não encontrado' }}{% endblock %}
+{% block page_title %}Ajuda{% endblock %}
+
+{% block content %}
+
+{% if not manual %}
+<div class="card" style="padding:2.2rem;text-align:center">
+  <h2 style="margin:0 0 .5rem;color:var(--gold)">Manual não encontrado</h2>
+  <p style="color:var(--text-muted);margin:0 0 1.2rem">
+    Não existe nenhum manual de ajuda com o endereço "{{ slug }}".
+  </p>
+  <a href="{{ url_for('admin.ajuda_central') }}" class="btn-primary">← Voltar pra Central de Ajuda</a>
+</div>
+{% else %}
+
+<p style="font-size:.82rem;color:var(--text-muted);margin:0 0 1rem">
+  <a href="{{ url_for('admin.ajuda_central') }}" style="color:var(--text-muted)">Ajuda</a>
+  › {{ manual.modulo_nome }} › {{ manual.titulo }}
+</p>
+
+{% if manual.secoes|length > 1 %}
+<select id="ajudaTocMobile" class="ajuda-toc-mobile">
+  <option value="">Ir para a seção...</option>
+  {% for secao in manual.secoes %}
+  <option value="{{ secao.id }}">{{ secao.titulo }}</option>
+  {% endfor %}
+</select>
+{% endif %}
+
+<div class="card" style="padding:1.6rem 1.8rem">
+  <h1 style="margin:0 0 .3rem;font-size:1.4rem;color:var(--gold)">{{ manual.titulo }}</h1>
+  <p style="margin:0 0 1.2rem;color:var(--text-muted)">{{ manual.resumo }}</p>
+
+  <div class="ajuda-mwrap">
+    {% if manual.secoes|length > 1 %}
+    <nav class="ajuda-toc" aria-label="Sumário do manual">
+      <span style="font-size:.72rem;color:var(--text-muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em">Nesta página</span>
+      {% for secao in manual.secoes %}
+      <a href="#{{ secao.id }}">{{ secao.titulo }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+
+    <div class="ajuda-doc">
+      {{ manual.html | safe }}
+
+      <div class="ajuda-feedback" id="ajudaFeedback" data-slug="{{ manual.slug }}">
+        <span>Este manual ajudou?</span>
+        <button type="button" data-util="1" class="ajuda-feedback--ok">Sim</button>
+        <button type="button" data-util="0">Não</button>
+        <span class="ajuda-feedback-msg"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% endif %}
+
+{% endblock %}

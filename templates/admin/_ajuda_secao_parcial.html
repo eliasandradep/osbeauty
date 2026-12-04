@@ -1,0 +1,10 @@
+{# Fragmento HTML puro (sem extends/base.html) — devolvido por
+   admin.ajuda_secao e injetado dentro do painel lateral via fetch()
+   (ver static/js/ajuda.js). #}
+<p style="font-size:.82rem;font-weight:600;color:var(--gold);margin:0 0 .6rem">{{ secao.titulo }}</p>
+<div class="ajuda-doc">
+  {{ secao.html | safe }}
+</div>
+<a href="{{ url_for('admin.ajuda_manual', slug=manual.slug) }}#{{ ancora }}" target="_blank" rel="noopener" class="ajuda-drawer__abrir">
+  Abrir manual completo →
+</a>

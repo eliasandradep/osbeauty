@@ -1,0 +1,25 @@
+{% extends 'admin/base.html' %}
+{% block title %}Assistente de Relatórios{% endblock %}
+{% block page_title %}Assistente de Relatórios{% endblock %}
+
+{% block content %}
+
+<div class="card ria-card">
+  <p class="ria-intro">
+    Pergunte sobre agendamentos ou faturamento, em linguagem natural — por exemplo:
+  </p>
+  <div class="ria-chips">
+    <button type="button" class="ria-chip" data-pergunta="Quantos agendamentos eu tenho esse mês?">Quantos agendamentos eu tenho esse mês?</button>
+    <button type="button" class="ria-chip" data-pergunta="Qual foi meu faturamento no ano passado?">Qual foi meu faturamento no ano passado?</button>
+    <button type="button" class="ria-chip" data-pergunta="Quantos agendamentos foram cancelados esse mês?">Quantos agendamentos foram cancelados esse mês?</button>
+  </div>
+
+  <div class="ria-log" id="riaLog" aria-live="polite"></div>
+
+  <form id="riaForm" class="ria-form" autocomplete="off">
+    <input type="text" id="riaInput" placeholder="Digite sua pergunta..." maxlength="500" />
+    <button type="submit" class="btn-primary">Perguntar</button>
+  </form>
+</div>
+
+{% endblock %}

@@ -1,6 +1,7 @@
 import os
 from flask import Flask, render_template, Response, abort, send_from_directory
-from flask_login import LoginManager
+from flask_login import LoginManager, login_required
+from werkzeug.utils import secure_filename
 from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
@@ -53,6 +54,7 @@ def load_user(user_id):
 
 # ── Blueprints ───────────────────────────────────────────────────────────────
 from admin import admin_bp
+from admin import ajuda
 app.register_blueprint(admin_bp)
 
 from saas_admin import saas_bp
@@ -704,6 +706,20 @@ def service_worker():
     resp.headers['Cache-Control'] = 'no-cache'
     resp.headers['Service-Worker-Allowed'] = '/admin/'
     return resp
+
+
+@app.route('/static/ajuda/<slug>/img/<path:nome_arquivo>')
+@login_required
+def ajuda_imagem(slug, nome_arquivo):
+    """Print de um manual da Central de Ajuda (/admin/ajuda) — servido
+    direto da pasta de conteúdo (content/ajuda/<slug>/img/), sem copiar
+    nada pra static/ em build. Fica fora do blueprint /admin de propósito,
+    pro caminho bater com o que o Markdown de cada manual já referencia
+    (![...](img/arquivo.jpg), reescrito por admin/ajuda.py pra essa URL).
+    Exige login igual o resto do admin, já que os prints são telas do
+    próprio sistema."""
+    pasta = os.path.join(ajuda.CONTENT_DIR, secure_filename(slug), 'img')
+    return send_from_directory(pasta, nome_arquivo)
 
 
 @app.route('/logo/<int:empresa_id>')

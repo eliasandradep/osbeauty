@@ -57,6 +57,7 @@ _ADMIN_ONLY_ENDPOINTS = frozenset({
     'integracoes_meta_ads_sincronizar', 'integracoes_meta_ads_desconectar',
     'contatos_ignorados', 'contato_ignorado_remover',
     'campanhas', 'atendimento_ia',
+    'relatorios_assistente', 'relatorios_assistente_perguntar',
 })
 
 # Endpoints liberados pra administrador, recepção e atendente — ambos
@@ -196,8 +197,33 @@ def _inject_empresa():
         perm = {'agenda': 'own_ro', 'comissoes': 'none', 'financeiro': 'none', 'admin': False,
                 'catalogo': False, 'bloqueios': False, 'dashboard': False}
 
+    # Central de Ajuda (ver admin/ajuda.py) — disponível em TODA tela do
+    # admin, não só nas de /admin/ajuda: o botão "?" da topbar e os links
+    # "Como funciona?" (help_link) de qualquer template dependem disso.
+    ajuda_contextos = {}
+    ajuda_relacionados_json = '[]'
+    ajuda_atualizado_em = None
+    if current_user.is_authenticated:
+        try:
+            import json
+            from . import ajuda as _ajuda
+            ajuda_contextos = _ajuda.contextos_por_id()
+            relacionados_leve = [
+                {'slug': rel['manual']['slug'], 'titulo': rel['manual']['titulo'],
+                 'contextos': [{'secao': c['secao'], 'rotulo': c.get('rotulo')} for c in rel['contextos']]}
+                for rel in _ajuda.manuais_relacionados(request.path)
+            ]
+            ajuda_relacionados_json = json.dumps(relacionados_leve)
+            datas = [m['atualizado_em'] for m in _ajuda.listar_manuais() if m['atualizado_em']]
+            if datas:
+                ajuda_atualizado_em = max(datas).isoformat()
+        except Exception:
+            pass
+
     return {'empresa': empresa, 'setup_pendente': setup_pendente, 'theme_css': theme_css,
-            'profissionais_limite_atingido': profissionais_limite_atingido, 'perm': perm}
+            'profissionais_limite_atingido': profissionais_limite_atingido, 'perm': perm,
+            'ajuda_contextos': ajuda_contextos, 'ajuda_relacionados_json': ajuda_relacionados_json,
+            'ajuda_atualizado_em': ajuda_atualizado_em}
 
 
 from . import routes  # noqa: F401, E402

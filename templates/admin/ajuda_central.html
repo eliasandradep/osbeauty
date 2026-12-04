@@ -1,0 +1,41 @@
+{% extends 'admin/base.html' %}
+{% block title %}Ajuda{% endblock %}
+{% block page_title %}Ajuda{% endblock %}
+
+{% block content %}
+
+<div class="ajuda-busca">
+  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+  <input type="text" id="ajudaBuscaInput" placeholder="Buscar por título, resumo ou palavra-chave..." autocomplete="off" />
+</div>
+
+{% if not grupos %}
+<div class="card" style="padding:2rem;text-align:center;color:var(--text-muted)">
+  Nenhum manual publicado ainda.
+</div>
+{% endif %}
+
+{% for grupo in grupos %}
+<div class="ajuda-grupo">
+  <h3>{{ grupo.modulo_nome }}</h3>
+  <div class="ajuda-grid">
+    {% for manual in grupo.manuais %}
+    <a href="{{ url_for('admin.ajuda_manual', slug=manual.slug) }}" class="ajuda-mcard"
+       data-busca="{{ ajuda.buscar_texto(manual) }}">
+      <b>{{ manual.titulo }}</b>
+      <p>{{ manual.resumo }}</p>
+      <div class="meta">
+        <span>{{ grupo.modulo_nome }}</span>
+        {% if manual.atualizado_em %}
+        <span>· Atualizado em {{ manual.atualizado_em.strftime('%d/%m/%Y') }}</span>
+        {% endif %}
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+</div>
+{% endfor %}
+
+<p class="ajuda-vazio" id="ajudaVazio">Nenhum manual encontrado para essa busca.</p>
+
+{% endblock %}

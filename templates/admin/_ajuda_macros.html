@@ -1,0 +1,17 @@
+{# Ajuda contextual — ver admin/ajuda.py e templates/admin/base.html (painel
+   lateral + JS que escuta cliques em .ajuda-link). Templates que chamam
+   help_link() precisam importar com "with context", pra enxergar
+   ajuda_contextos (injetado globalmente em admin/__init__.py):
+     {% import 'admin/_ajuda_macros.html' as ajuda with context %}
+     {{ ajuda.help_link('comanda-gerar-cashback') }}
+   Se o id não existir em nenhum manual carregado, não renderiza nada —
+   nunca quebra a tela por causa de um contexto que ainda não tem manual. #}
+{% macro help_link(contexto_id) %}
+{% set ctx = ajuda_contextos.get(contexto_id) if ajuda_contextos else none %}
+{% if ctx %}
+<button type="button" class="ajuda-link" data-ajuda-slug="{{ ctx.slug }}" data-ajuda-secao="{{ ctx.secao }}">
+  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+  {{ ctx.rotulo }}
+</button>
+{% endif %}
+{% endmacro %}

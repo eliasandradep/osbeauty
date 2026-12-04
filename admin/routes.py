@@ -11,6 +11,8 @@ from werkzeug.utils import secure_filename
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 
 from . import admin_bp
+from . import ajuda
+from . import relatorios_ia
 from .tenant import tq, get_setting, save_setting, BASE_DOMAIN
 from .auth import require_role
 from .permissions import (agenda_scope, comissoes_scope, financeiro_scope,
@@ -4797,6 +4799,33 @@ def relatorio_comissoes():
         dt_ini=dt_ini.isoformat(), dt_fim=dt_fim.isoformat())
 
 
+@admin_bp.route('/relatorios/assistente')
+@login_required
+def relatorios_assistente():
+    """Assistente de Relatórios por IA — chat em linguagem natural sobre
+    agendamentos/faturamento (ver admin/relatorios_ia.py). Restrito a
+    administrador via _ADMIN_ONLY_ENDPOINTS (admin/__init__.py)."""
+    return render_template('admin/relatorios_assistente.html')
+
+
+@admin_bp.route('/relatorios/assistente/perguntar', methods=['POST'])
+@login_required
+def relatorios_assistente_perguntar():
+    payload = request.get_json(silent=True) or {}
+    pergunta = (payload.get('pergunta') or '').strip()
+    if not pergunta:
+        return jsonify({'erro': 'Digite uma pergunta.'}), 400
+    historico = payload.get('historico') or []
+
+    try:
+        resultado = relatorios_ia.responder_pergunta(pergunta, historico, g.empresa, g.empresa_id)
+    except relatorios_ia.RelatorioIAError as e:
+        current_app.logger.warning('Assistente de relatórios falhou: %s', e)
+        return jsonify({'erro': 'Não consegui consultar agora. Tente novamente em alguns instantes.'}), 503
+
+    return jsonify({'resposta': resultado['resposta'], 'dados': resultado['ultimo_resultado']})
+
+
 @admin_bp.route('/campanhas')
 @login_required
 def campanhas():
@@ -6045,3 +6074,62 @@ def _build_cliente(c):
     c.como_conheceu    = request.form.get('como_conheceu', '').strip()    or None
     c.updated_at       = datetime.utcnow()
     return c
+
+
+# ── Central de Ajuda ──────────────────────────────────────────────────────────
+# Manuais em content/ajuda/<slug>/manual.md, carregados por admin/ajuda.py —
+# adicionar um manual novo não mexe em código nenhum aqui (ver
+# content/ajuda/README.md).
+
+@admin_bp.route('/ajuda')
+@login_required
+def ajuda_central():
+    manuais = ajuda.listar_manuais()
+    grupos = []
+    for modulo_slug, modulo_nome in ajuda.MODULOS_VALIDOS:
+        manuais_do_modulo = [m for m in manuais if m['modulo'] == modulo_slug]
+        if manuais_do_modulo:
+            grupos.append({'modulo': modulo_slug, 'modulo_nome': modulo_nome, 'manuais': manuais_do_modulo})
+    return render_template('admin/ajuda_central.html', grupos=grupos, ajuda=ajuda)
+
+
+@admin_bp.route('/ajuda/<slug>')
+@login_required
+def ajuda_manual(slug):
+    manual = ajuda.obter_manual(slug)
+    if not manual:
+        return render_template('admin/ajuda_manual.html', manual=None, slug=slug), 404
+    return render_template('admin/ajuda_manual.html', manual=manual, slug=slug)
+
+
+@admin_bp.route('/ajuda/<slug>/secao/<ancora>')
+@login_required
+def ajuda_secao(slug, ancora):
+    """HTML parcial de uma seção de um manual (só o trecho entre um <h2> e
+    o próximo) — usado pelo painel lateral de ajuda contextual (help_link),
+    que mostra só aquele pedaço sem sair da tela nem perder o formulário."""
+    manual = ajuda.obter_manual(slug)
+    if not manual:
+        abort(404)
+    secao = ajuda.obter_secao_html(manual, ancora)
+    if not secao:
+        abort(404)
+    return render_template('admin/_ajuda_secao_parcial.html', manual=manual, secao=secao, ancora=ancora)
+
+
+@admin_bp.route('/ajuda/<slug>/feedback', methods=['POST'])
+@login_required
+def ajuda_feedback(slug):
+    manual = ajuda.obter_manual(slug)
+    if not manual:
+        abort(404)
+    payload = request.get_json(silent=True) or {}
+    util = bool(payload.get('util') or request.form.get('util') == '1')
+    # TODO: hoje não existe nenhuma tabela genérica de eventos no projeto
+    # pra reaproveitar aqui — se algum dia precisarmos analisar quais
+    # manuais mais ajudam (ou confundem), vale criar um AjudaFeedback
+    # (slug, util, usuario_id, criado_em) e trocar este log por uma linha
+    # nela.
+    current_app.logger.info('Feedback de ajuda: manual=%s util=%s usuario_id=%s',
+                             slug, util, current_user.id)
+    return jsonify({'ok': True})

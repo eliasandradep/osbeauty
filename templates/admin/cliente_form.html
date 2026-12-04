@@ -1,4 +1,5 @@
 {% extends 'admin/base.html' %}
+{% import 'admin/_ajuda_macros.html' as ajuda_macros with context %}
 {% block title %}{{ c.nome if c else 'Novo Cliente' }}{% endblock %}
 {% block page_title %}{{ c.nome if c else 'Novo Cliente' }}{% endblock %}
 
@@ -293,7 +294,7 @@
         {% set cashback_pct = c.cashback_percentual_disponivel %}
         {% if cashback_pct > 0 %}
         <div class="cli-info-row">
-          <span>Cashback disponível</span>
+          <span>Cashback disponível {{ ajuda_macros.help_link('cliente-resumo-cashback') }}</span>
           <strong style="color:#047857">{{ '%.2f'|format(cashback_pct)|replace('.', ',') }}%</strong>
         </div>
         <div class="cli-info-row" style="margin-top:-.3rem">

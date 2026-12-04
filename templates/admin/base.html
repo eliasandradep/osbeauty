@@ -7,6 +7,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="{{ url_for('static', filename='css/admin.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/ajuda.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/relatorios_assistente.css') }}" />
 
   <!-- PWA -->
   <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}" />
@@ -37,7 +39,7 @@
       {% set in_produtos   = ep in ['admin.produtos','admin.produto_novo','admin.produto_detalhe','admin.produto_categorias'] %}
       {% set in_profissio  = ep in ['admin.profissionais','admin.profissional_novo','admin.profissional_detalhe','admin.expedientes','admin.expediente_novo','admin.expediente_detalhe','admin.unidades'] %}
       {% set in_financeiro = 'financeiro' in ep or 'comanda' in ep or 'venda_pacote' in ep or 'conta_pagar' in ep or 'conta_receber' in ep or ep == 'admin.comissoes' or 'forma_pagamento' in ep %}
-      {% set in_relatorios = ep == 'admin.metrics' or ep == 'admin.relatorio_comissoes' or ep == 'admin.campanhas' %}
+      {% set in_relatorios = ep == 'admin.metrics' or ep == 'admin.relatorio_comissoes' or ep == 'admin.campanhas' or ep == 'admin.relatorios_assistente' %}
       {% set in_configurar = ep in ['admin.users','admin.user_new','admin.user_edit','admin.user_delete','admin.themes','admin.theme_set','admin.configuracoes','admin.integracoes','admin.integracoes_meta_conectar','admin.integracoes_meta_callback','admin.integracoes_meta_desconectar','admin.integracoes_meta_ads_conectar','admin.integracoes_meta_ads_sincronizar','admin.integracoes_meta_ads_desconectar','admin.contatos_ignorados','admin.contato_ignorado_remover'] %}
 
       <!-- Dashboard -->
@@ -145,6 +147,7 @@
           {% endif %}
           {% if perm.admin %}
           <a href="{{ url_for('admin.campanhas') }}" class="snav-sub {% if ep == 'admin.campanhas' %}active{% endif %}">Campanhas</a>
+          <a href="{{ url_for('admin.relatorios_assistente') }}" class="snav-sub {% if ep == 'admin.relatorios_assistente' %}active{% endif %}">Assistente IA</a>
           {% endif %}
         </div>
       </div>
@@ -242,6 +245,12 @@
 
     <!-- Rodapé -->
     <div class="sidebar__footer">
+      <a href="{{ url_for('admin.ajuda_central') }}" class="snav-link {% if 'ajuda' in ep %}active{% endif %}"
+         data-tooltip="Ajuda" id="sidebarAjudaLink" style="padding:.4rem 0">
+        <svg class="snav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        <span class="snav-label">Ajuda</span>
+        <span class="ajuda-dot" id="ajudaDot" data-atualizado="{{ ajuda_atualizado_em or '' }}" style="display:none"></span>
+      </a>
       <a href="{{ url_for('billing.planos') }}" target="_blank" class="sidebar__site-link">Planos →</a>
       <a href="{{ url_for('admin.logout') }}" class="sidebar__logout">Sair</a>
     </div>
@@ -337,6 +346,8 @@
         </div>
       </div>
 
+      <button type="button" class="ajuda-topbar-btn" id="ajudaTopbarBtn" title="Ajuda" aria-label="Ajuda"
+              data-relacionados="{{ ajuda_relacionados_json | default('[]') }}">?</button>
       <span class="admin-topbar__user">{{ current_user.name }}</span>
     </header>
 
@@ -499,6 +510,19 @@ if ('serviceWorker' in navigator) {
   }, true);
 })();
 </script>
+
+<!-- Painel lateral da Central de Ajuda (ver static/js/ajuda.js) -->
+<div class="ajuda-scrim" id="ajudaScrim">
+  <div class="ajuda-drawer" id="ajudaDrawer" role="dialog" aria-modal="true" aria-labelledby="ajudaDrawerTitulo">
+    <div class="ajuda-drawer__head">
+      <strong id="ajudaDrawerTitulo">Ajuda</strong>
+      <button type="button" class="ajuda-drawer__close" id="ajudaDrawerClose" aria-label="Fechar">✕</button>
+    </div>
+    <div class="ajuda-drawer__body" id="ajudaDrawerBody"></div>
+  </div>
+</div>
+<script src="{{ url_for('static', filename='js/ajuda.js') }}"></script>
+<script src="{{ url_for('static', filename='js/relatorios_assistente.js') }}"></script>
 
 </body>
 </html>

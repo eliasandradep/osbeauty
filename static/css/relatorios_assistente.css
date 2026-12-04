@@ -1,0 +1,108 @@
+/* Assistente de Relatórios por IA (/admin/relatorios/assistente) — usa
+   só os tokens já definidos em admin.css (ver :root em admin.css). */
+
+.ria-card {
+  max-width: 760px;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.ria-intro {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: .92rem;
+}
+
+.ria-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.ria-chip {
+  background: var(--content-bg);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: .4rem .85rem;
+  font-size: .82rem;
+  color: var(--accent-dark);
+  cursor: pointer;
+}
+
+.ria-chip:hover {
+  border-color: var(--accent);
+}
+
+.ria-log {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+  min-height: 80px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.ria-msg {
+  max-width: 85%;
+  padding: .65rem .9rem;
+  border-radius: var(--radius);
+  font-size: .9rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
+.ria-msg--user {
+  align-self: flex-end;
+  background: var(--accent);
+  color: #fff;
+}
+
+.ria-msg--ia {
+  align-self: flex-start;
+  background: var(--content-bg);
+  border: 1px solid var(--border);
+}
+
+.ria-msg--erro {
+  align-self: flex-start;
+  background: #FDECEA;
+  border: 1px solid #FADBD8;
+  color: #c0392b;
+}
+
+.ria-dado {
+  align-self: flex-start;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: .5rem .9rem;
+  font-size: .82rem;
+  color: var(--text-muted);
+}
+
+.ria-dado b {
+  color: var(--dark);
+  font-size: 1.05rem;
+}
+
+.ria-form {
+  display: flex;
+  gap: .6rem;
+}
+
+.ria-form input {
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: .6rem .8rem;
+  font-size: .92rem;
+  font-family: inherit;
+}
+
+.ria-form input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
