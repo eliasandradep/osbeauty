@@ -4804,13 +4804,19 @@ def relatorio_comissoes():
 def relatorios_assistente():
     """Assistente de Relatórios por IA — chat em linguagem natural sobre
     agendamentos/faturamento (ver admin/relatorios_ia.py). Restrito a
-    administrador via _ADMIN_ONLY_ENDPOINTS (admin/__init__.py)."""
+    administrador via _ADMIN_ONLY_ENDPOINTS (admin/__init__.py) e aos planos
+    Avançado/Profissional (mesmo critério de tem_agendamento_online/
+    tem_atendimento_ia, ver admin.atendimento_ia)."""
+    if not g.empresa.tem_assistente_relatorios_ia():
+        abort(404)
     return render_template('admin/relatorios_assistente.html')
 
 
 @admin_bp.route('/relatorios/assistente/perguntar', methods=['POST'])
 @login_required
 def relatorios_assistente_perguntar():
+    if not g.empresa.tem_assistente_relatorios_ia():
+        abort(404)
     payload = request.get_json(silent=True) or {}
     pergunta = (payload.get('pergunta') or '').strip()
     if not pergunta:

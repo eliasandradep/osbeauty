@@ -372,6 +372,14 @@ def test_assistente_pagina_200_pra_administrador(client):
     assert resp.status_code == 200
 
 
+def test_assistente_404_pra_plano_abaixo_de_avancado(client):
+    empresa = make_empresa(plano='basic')
+    _login(client, empresa, role='empresa_admin')
+    assert client.get('/admin/relatorios/assistente').status_code == 404
+    assert client.post('/admin/relatorios/assistente/perguntar',
+                        json={'pergunta': 'quantos agendamentos?'}).status_code == 404
+
+
 def test_assistente_perguntar_200_com_resposta_da_ia_mockada(client):
     empresa = make_empresa()
     _, prof = make_booking_setup(empresa)

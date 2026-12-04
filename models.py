@@ -111,6 +111,11 @@ class Empresa(db.Model):
         saas_admin podem ligar/desligar."""
         return self.plano_familia in ('pro', 'black') and bool(self.atendimento_ia_ativo)
 
+    def tem_assistente_relatorios_ia(self):
+        """Assistente de Relatórios por IA — recurso dos planos Avançado e
+        Profissional (slugs 'pro'/'black' — mesmo critério de tem_agendamento_online)."""
+        return self.plano_familia in ('pro', 'black')
+
     @property
     def dias_trial_restantes(self):
         from datetime import date

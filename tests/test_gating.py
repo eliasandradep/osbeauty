@@ -33,3 +33,16 @@ def test_ia_disponivel_true_para_pro_ativo():
 
 def test_ia_disponivel_false_para_empresa_none():
     assert ia_disponivel(None) is False
+
+
+@pytest.mark.parametrize('plano,esperado', [
+    ('pro',       True),
+    ('black',     True),   # 'black' (Profissional) libera igual a 'pro' (Avançado)
+    ('pro-anual', True),   # plano_familia remove o sufixo -anual
+    ('basic',     False),
+    ('free',      False),
+    ('trial',     False),
+])
+def test_tem_assistente_relatorios_ia_por_plano(plano, esperado):
+    emp = make_empresa(plano=plano)
+    assert emp.tem_assistente_relatorios_ia() is esperado

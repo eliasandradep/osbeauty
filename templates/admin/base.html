@@ -147,7 +147,9 @@
           {% endif %}
           {% if perm.admin %}
           <a href="{{ url_for('admin.campanhas') }}" class="snav-sub {% if ep == 'admin.campanhas' %}active{% endif %}">Campanhas</a>
+          {% if empresa and empresa.tem_assistente_relatorios_ia() %}
           <a href="{{ url_for('admin.relatorios_assistente') }}" class="snav-sub {% if ep == 'admin.relatorios_assistente' %}active{% endif %}">Assistente IA</a>
+          {% endif %}
           {% endif %}
         </div>
       </div>
