@@ -9,7 +9,7 @@ from unittest.mock import patch, MagicMock
 
 from flask import g
 
-from models import db, User, Agendamento, Comanda, PagamentoComanda, Profissional
+from models import db, User, Agendamento, Comanda, ComandaItem, PagamentoComanda, Profissional, ContaPagar, ContaReceber
 from tests.conftest import make_empresa, make_booking_setup
 from admin import relatorios_ia
 
@@ -43,6 +43,30 @@ def _fechar_comanda_com_pagamento(empresa, profissional, data_, valor):
     db.session.flush()
     db.session.add(PagamentoComanda(comanda_id=comanda.id, forma_pagamento='dinheiro',
                                      valor=Decimal(str(valor)), data_pagamento=data_))
+    db.session.commit()
+    return comanda
+
+
+def _criar_profissional(empresa, nome):
+    prof = Profissional(nome=nome, empresa_id=empresa.id, ativo=True)
+    db.session.add(prof)
+    db.session.commit()
+    return prof
+
+
+def _fechar_comanda_com_item(empresa, data_, profissional, valor, comissao_valor=None,
+                              comissao_tipo='%', comissao_paga=False):
+    _codigo_comanda[0] += 1
+    comanda = Comanda(codigo=_codigo_comanda[0], data=data_, profissional_id=profissional.id if profissional else None,
+                       status='fechada', empresa_id=empresa.id)
+    db.session.add(comanda)
+    db.session.flush()
+    db.session.add(ComandaItem(
+        comanda_id=comanda.id, descricao='Serviço Teste', valor=Decimal(str(valor)), quantidade=1,
+        profissional_id=profissional.id if profissional else None,
+        comissao_valor=Decimal(str(comissao_valor)) if comissao_valor is not None else None,
+        comissao_tipo=comissao_tipo, comissao_paga=comissao_paga,
+    ))
     db.session.commit()
     return comanda
 
@@ -121,6 +145,155 @@ def test_calcular_faturamento_soma_so_do_periodo_e_empresa():
     resultado = relatorios_ia.calcular_faturamento(
         empresa_a.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31'})
     assert resultado['total'] == 200.0
+
+
+def test_contar_agendamentos_filtra_por_profissional():
+    empresa = make_empresa()
+    prof_a = _criar_profissional(empresa, 'Fernanda Lima')
+    prof_b = _criar_profissional(empresa, 'João Souza')
+    _make_agendamento(empresa, prof_a, date(2026, 12, 5))
+    _make_agendamento(empresa, prof_b, date(2026, 12, 6))
+
+    resultado = relatorios_ia.contar_agendamentos(
+        empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31', 'profissional_nome': 'fernanda'})
+    assert resultado['total'] == 1
+    assert resultado['profissional'] == 'Fernanda Lima'
+
+
+def test_contar_agendamentos_profissional_inexistente_levanta_value_error():
+    empresa = make_empresa()
+    _criar_profissional(empresa, 'Fernanda Lima')
+    try:
+        relatorios_ia.contar_agendamentos(
+            empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31', 'profissional_nome': 'Carlos'})
+        assert False, 'devia ter levantado ValueError'
+    except ValueError:
+        pass
+
+
+def test_profissional_nome_ambiguo_levanta_value_error():
+    empresa = make_empresa()
+    _criar_profissional(empresa, 'Ana Silva')
+    _criar_profissional(empresa, 'Ana Paula')
+    try:
+        relatorios_ia.contar_agendamentos(
+            empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31', 'profissional_nome': 'Ana'})
+        assert False, 'devia ter levantado ValueError'
+    except ValueError:
+        pass
+
+
+def test_faturamento_por_profissional_sem_nome_devolve_lista():
+    empresa = make_empresa()
+    prof_a = _criar_profissional(empresa, 'Fernanda Lima')
+    prof_b = _criar_profissional(empresa, 'João Souza')
+    _fechar_comanda_com_item(empresa, date(2026, 12, 5), prof_a, 100)
+    _fechar_comanda_com_item(empresa, date(2026, 12, 6), prof_b, 50)
+    _fechar_comanda_com_item(empresa, date(2027, 1, 2), prof_a, 999)  # fora do período
+
+    resultado = relatorios_ia.faturamento_por_profissional(
+        empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31'})
+    assert resultado['total_geral'] == 150.0
+    totais = {linha['profissional']: linha['total'] for linha in resultado['por_profissional']}
+    assert totais == {'Fernanda Lima': 100.0, 'João Souza': 50.0}
+
+
+def test_faturamento_por_profissional_com_nome_devolve_so_aquele():
+    empresa = make_empresa()
+    prof_a = _criar_profissional(empresa, 'Fernanda Lima')
+    prof_b = _criar_profissional(empresa, 'João Souza')
+    _fechar_comanda_com_item(empresa, date(2026, 12, 5), prof_a, 100)
+    _fechar_comanda_com_item(empresa, date(2026, 12, 6), prof_b, 50)
+
+    resultado = relatorios_ia.faturamento_por_profissional(
+        empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31', 'profissional_nome': 'joão'})
+    assert resultado == {'tipo': 'valor', 'profissional': 'João Souza', 'total': 50.0,
+                          'data_ini': '2026-12-01', 'data_fim': '2026-12-31'}
+
+
+def test_faturamento_por_profissional_isola_tenant():
+    empresa_a = make_empresa()
+    empresa_b = make_empresa()
+    prof_a = _criar_profissional(empresa_a, 'Fernanda Lima')
+    prof_b = _criar_profissional(empresa_b, 'Fernanda Lima')
+    _fechar_comanda_com_item(empresa_a, date(2026, 12, 5), prof_a, 100)
+    _fechar_comanda_com_item(empresa_b, date(2026, 12, 5), prof_b, 500)
+
+    resultado = relatorios_ia.faturamento_por_profissional(
+        empresa_a.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31'})
+    assert resultado['total_geral'] == 100.0
+
+
+def test_calcular_comissoes_pendente_vs_paga_geral_e_por_profissional():
+    empresa = make_empresa()
+    prof_a = _criar_profissional(empresa, 'Fernanda Lima')
+    prof_b = _criar_profissional(empresa, 'João Souza')
+    # Fernanda: 100 com comissão 10% pendente, 50 com comissão 10% já paga
+    _fechar_comanda_com_item(empresa, date(2026, 12, 5), prof_a, 100, comissao_valor=10, comissao_paga=False)
+    _fechar_comanda_com_item(empresa, date(2026, 12, 6), prof_a, 50, comissao_valor=10, comissao_paga=True)
+    # João: 200 com comissão fixa de R$ 20, pendente
+    _fechar_comanda_com_item(empresa, date(2026, 12, 7), prof_b, 200, comissao_valor=20,
+                              comissao_tipo='R', comissao_paga=False)
+
+    pendente = relatorios_ia.calcular_comissoes(
+        empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31', 'status': 'pendente'})
+    assert pendente['total_geral'] == 30.0  # 10 (Fernanda) + 20 (João)
+    totais_pendente = {l['profissional']: l['total'] for l in pendente['por_profissional']}
+    assert totais_pendente == {'Fernanda Lima': 10.0, 'João Souza': 20.0}
+
+    paga = relatorios_ia.calcular_comissoes(
+        empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31', 'status': 'paga',
+                     'profissional_nome': 'fernanda'})
+    assert paga == {'tipo': 'valor', 'profissional': 'Fernanda Lima', 'status': 'paga', 'total': 5.0,
+                     'data_ini': '2026-12-01', 'data_fim': '2026-12-31'}
+
+
+def test_calcular_comissoes_status_invalido_levanta_value_error():
+    empresa = make_empresa()
+    try:
+        relatorios_ia.calcular_comissoes(
+            empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31', 'status': 'quitada'})
+        assert False, 'devia ter levantado ValueError'
+    except ValueError:
+        pass
+
+
+def test_calcular_contas_pagar_default_pendente_e_isola_tenant():
+    empresa_a = make_empresa()
+    empresa_b = make_empresa()
+    db.session.add_all([
+        ContaPagar(descricao='Aluguel', valor=Decimal('500'), vencimento=date(2026, 12, 10),
+                   status='pendente', empresa_id=empresa_a.id),
+        ContaPagar(descricao='Luz', valor=Decimal('100'), vencimento=date(2026, 12, 15),
+                   status='pago', empresa_id=empresa_a.id),
+        ContaPagar(descricao='Outra empresa', valor=Decimal('999'), vencimento=date(2026, 12, 10),
+                   status='pendente', empresa_id=empresa_b.id),
+    ])
+    db.session.commit()
+
+    resultado = relatorios_ia.calcular_contas_pagar(
+        empresa_a.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31'})
+    assert resultado['total'] == 500.0
+    assert resultado['status'] == 'pendente'
+
+    pagas = relatorios_ia.calcular_contas_pagar(
+        empresa_a.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31', 'status': 'pago'})
+    assert pagas['total'] == 100.0
+
+
+def test_calcular_contas_receber_default_pendente():
+    empresa = make_empresa()
+    db.session.add_all([
+        ContaReceber(descricao='Pacote', valor=Decimal('300'), vencimento=date(2026, 12, 10),
+                     status='pendente', empresa_id=empresa.id),
+        ContaReceber(descricao='Já recebida', valor=Decimal('80'), vencimento=date(2026, 12, 12),
+                     status='recebido', empresa_id=empresa.id),
+    ])
+    db.session.commit()
+
+    resultado = relatorios_ia.calcular_contas_receber(
+        empresa.id, {'data_ini': '2026-12-01', 'data_fim': '2026-12-31'})
+    assert resultado['total'] == 300.0
 
 
 # ── Loop de tool-use (Anthropic mockada) ────────────────────────────────────
@@ -218,6 +391,29 @@ def test_assistente_perguntar_200_com_resposta_da_ia_mockada(client):
     corpo = resp.get_json()
     assert corpo['resposta'] == 'Você tem 1 agendamento em dezembro.'
     assert corpo['dados']['total'] == 1
+
+
+def test_assistente_perguntar_com_tool_nova_devolve_por_profissional(client):
+    empresa = make_empresa()
+    prof_a = _criar_profissional(empresa, 'Fernanda Lima')
+    prof_b = _criar_profissional(empresa, 'João Souza')
+    _fechar_comanda_com_item(empresa, date(2026, 12, 5), prof_a, 100)
+    _fechar_comanda_com_item(empresa, date(2026, 12, 6), prof_b, 50)
+    _login(client, empresa, role='empresa_admin')
+
+    cliente_fake = MagicMock()
+    cliente_fake.messages.create.side_effect = [
+        _resposta_tool_use('faturamento_por_profissional', {'data_ini': '2026-12-01', 'data_fim': '2026-12-31'}),
+        _resposta_texto('No total, R$ 150,00 em dezembro, divididos entre Fernanda e João.'),
+    ]
+    with patch.object(relatorios_ia, '_client', return_value=cliente_fake):
+        resp = client.post('/admin/relatorios/assistente/perguntar',
+                            json={'pergunta': 'faturamento por profissional em dezembro?', 'historico': []})
+
+    assert resp.status_code == 200
+    corpo = resp.get_json()
+    assert corpo['dados']['total_geral'] == 150.0
+    assert len(corpo['dados']['por_profissional']) == 2
 
 
 def test_assistente_perguntar_sem_pergunta_da_400(client):

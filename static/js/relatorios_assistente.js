@@ -15,20 +15,47 @@
     return div;
   }
 
+  function moeda(v) {
+    return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  }
+
+  function formatarNumero(dados, tipo, total) {
+    return tipo === 'valor' ? moeda(total) : String(total);
+  }
+
   function formatarDado(dados) {
-    if (!dados) return;
+    if (!dados || !dados.tipo) return;
     var div = document.createElement('div');
     div.className = 'ria-dado';
-    if (typeof dados.total === 'number' && 'status' in dados) {
-      div.innerHTML = '<b>' + dados.total + '</b> agendamento(s)' +
-        (dados.status ? ' (' + dados.status + ')' : '') +
-        ' de ' + dados.data_ini + ' a ' + dados.data_fim;
+
+    if (Array.isArray(dados.por_profissional)) {
+      var topo = document.createElement('div');
+      var b = document.createElement('b');
+      b.textContent = formatarNumero(dados, dados.tipo, dados.total_geral);
+      topo.appendChild(b);
+      topo.appendChild(document.createTextNode(
+        (dados.status ? ' (' + dados.status + ')' : '') + ' no total, de ' + dados.data_ini + ' a ' + dados.data_fim + ':'));
+      div.appendChild(topo);
+      dados.por_profissional.forEach(function (linha) {
+        var p = document.createElement('div');
+        p.textContent = linha.profissional + ': ' + formatarNumero(dados, dados.tipo, linha.total);
+        div.appendChild(p);
+      });
     } else if (typeof dados.total === 'number') {
-      var valor = dados.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-      div.innerHTML = '<b>' + valor + '</b> de ' + dados.data_ini + ' a ' + dados.data_fim;
+      var b2 = document.createElement('b');
+      b2.textContent = formatarNumero(dados, dados.tipo, dados.total);
+      div.appendChild(b2);
+      var sufixo = dados.tipo === 'contagem' ? ' agendamento(s)' : '';
+      var detalhes = [];
+      if (dados.status) detalhes.push(dados.status);
+      if (dados.profissional) detalhes.push(dados.profissional);
+      div.appendChild(document.createTextNode(
+        sufixo + (detalhes.length ? ' (' + detalhes.join(', ') + ')' : '') +
+        ' de ' + dados.data_ini + ' a ' + dados.data_fim));
     } else {
       return;
     }
+
     log.appendChild(div);
     log.scrollTop = log.scrollHeight;
   }
