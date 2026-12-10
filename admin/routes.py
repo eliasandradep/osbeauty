@@ -638,7 +638,7 @@ def lead_marcar_spam(lead_id):
 @admin_bp.route('/users')
 @login_required
 def users():
-    all_users = User.query.order_by(User.created_at.desc()).all()
+    all_users = tq(User).order_by(User.created_at.desc()).all()
     return render_template('admin/users.html', users=all_users)
 
 
@@ -689,7 +689,7 @@ def user_new():
 @admin_bp.route('/users/<int:user_id>/edit', methods=['GET', 'POST'])
 @login_required
 def user_edit(user_id):
-    user = db.get_or_404(User, user_id)
+    user = tq(User).filter_by(id=user_id).first_or_404()
 
     if request.method == 'POST':
         name     = request.form.get('name', '').strip()
@@ -746,7 +746,7 @@ def user_edit(user_id):
 @admin_bp.route('/users/<int:user_id>/delete', methods=['POST'])
 @login_required
 def user_delete(user_id):
-    user = db.get_or_404(User, user_id)
+    user = tq(User).filter_by(id=user_id).first_or_404()
     if user.id == current_user.id:
         flash('Você não pode remover sua própria conta.', 'error')
     else:
