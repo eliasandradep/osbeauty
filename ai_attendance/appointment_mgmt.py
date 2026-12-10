@@ -205,6 +205,7 @@ def _reschedule_confirmar(empresa, lead, conversa, contexto, mensagem):
 
     agendamento.data = data_val
     agendamento.hora_inicio = hora_val
+    agendamento.lembrete_enviado = False  # lembrete antigo valia pro horário anterior
     db.session.commit()
     log_evento_ia(empresa, 'AI_APPOINTMENT_RESCHEDULED', lead_id=lead.id if lead else None,
                   agendamento_id=agendamento.id, conversa_id=conversa.id, intent='APPOINTMENT_MANAGEMENT')

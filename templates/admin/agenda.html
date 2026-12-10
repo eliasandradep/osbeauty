@@ -440,10 +440,10 @@
             </datalist>
           </div>
           <div class="form-group" style="display:flex;align-items:flex-end;padding-bottom:.25rem;gap:.5rem">
-            <input type="checkbox" name="lembrete_wa" id="agFormLembrete"
+            <input type="checkbox" name="lembrete_wa" id="agFormLembrete" checked
                    style="accent-color:var(--gold);width:16px;height:16px;flex-shrink:0;cursor:pointer" />
             <label for="agFormLembrete" style="font-size:.85rem;cursor:pointer;margin:0;line-height:1.4">
-              Lembrete via WhatsApp
+              Lembrete e confirmação via WhatsApp (24h antes)
             </label>
           </div>
         </div>
@@ -1990,7 +1990,7 @@ function resetAgForm() {
   document.getElementById('agFormDur').value     = '60';
   document.getElementById('agFormStatus').value  = 'agendado';
   document.getElementById('agFormUnidade').value = '';
-  document.getElementById('agFormLembrete').checked = false;
+  document.getElementById('agFormLembrete').checked = true;
   _svcReset();
 }
 

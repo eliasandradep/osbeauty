@@ -804,6 +804,18 @@ def _marcar_leads_rr_aguardando_cliente():
             app.logger.exception('Falha ao marcar leads aguardando cliente (Renata Rosa)')
 
 
+def _enviar_lembretes_confirmacao_presenca():
+    """Lembrete de confirmação de presença via WhatsApp, 24h antes do
+    agendamento. Ver lembrete_confirmacao.py — intervalo mais curto que os
+    outros jobs porque aqui o horário do disparo importa."""
+    with app.app_context():
+        from lembrete_confirmacao import enviar_lembretes_pendentes
+        try:
+            enviar_lembretes_pendentes()
+        except Exception:
+            app.logger.exception('Falha ao enviar lembretes de confirmação de presença')
+
+
 # Evita registrar o job duas vezes por causa do reloader do Flask em dev
 # (processo pai sem WERKZEUG_RUN_MAIN não deve rodar; processo filho, ou
 # produção sem debug/reloader, deve).
@@ -811,6 +823,7 @@ if not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
     _scheduler = BackgroundScheduler(daemon=True)
     _scheduler.add_job(_sincronizar_todas_contas_ads, 'cron', hour=6, minute=0)
     _scheduler.add_job(_marcar_leads_rr_aguardando_cliente, 'interval', hours=1)
+    _scheduler.add_job(_enviar_lembretes_confirmacao_presenca, 'interval', minutes=15)
     _scheduler.start()
 
 

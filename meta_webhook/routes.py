@@ -11,6 +11,7 @@ from .parsers import parse_whatsapp, parse_messenger, parse_instagram
 from .phone_utils import somente_digitos as _somente_digitos
 from models import db, IntegracaoMeta, Lead, Servico, Cliente, ContatoIgnorado, META_CANAL_SOURCE
 import meta_client
+import lembrete_confirmacao
 from crypto_utils import decrypt_token
 from ai_attendance.gating import ia_disponivel
 from ai_attendance.orquestrador import processar_mensagem
@@ -354,6 +355,13 @@ def _processar_evento(evento):
     if ContatoIgnorado.query.filter_by(
             empresa_id=integ.empresa_id, canal=evento['canal'],
             external_thread_id=evento['external_thread_id']).first():
+        return
+    # Resposta a um lembrete de confirmação de presença tem prioridade sobre
+    # qualquer roteamento (funil/IA/menu padrão) — vale pra qualquer tenant,
+    # independente de plano, então é checada antes de tudo (inclusive antes
+    # de criar/atualizar Lead, já que essa troca não é uma interação de
+    # funil/lead-gen).
+    if lembrete_confirmacao.tratar_resposta(integ, evento):
         return
     _upsert_lead(integ, evento)
 

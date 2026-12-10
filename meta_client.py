@@ -190,6 +190,34 @@ def enviar_mensagem_whatsapp(identificador_externo, destinatario_wa_id, texto, a
         raise RuntimeError(f'{resp.status_code} {resp.reason}: {resp.text[:300]}')
 
 
+def enviar_template_whatsapp(identificador_externo, destinatario_wa_id, template_nome, idioma,
+                              componentes, access_token):
+    """Envia Message Template via WhatsApp Cloud API — única forma que a
+    Meta aceita pra mensagem iniciada pela EMPRESA fora da janela de 24h da
+    última mensagem do cliente (texto livre, `enviar_mensagem_whatsapp`,
+    só vale dentro dessa janela). Usado pelo lembrete de confirmação de
+    presença (ver lembrete_confirmacao.py) — o template precisa estar
+    previamente criado e aprovado no WhatsApp Business Manager da empresa.
+    Best-effort — quem chama trata a exceção."""
+    resp = requests.post(
+        f'{GRAPH_URL}/{identificador_externo}/messages',
+        params={'access_token': access_token},
+        json={
+            'messaging_product': 'whatsapp',
+            'to': destinatario_wa_id,
+            'type': 'template',
+            'template': {
+                'name': template_nome,
+                'language': {'code': idioma},
+                'components': componentes,
+            },
+        },
+        timeout=10,
+    )
+    if not resp.ok:
+        raise RuntimeError(f'{resp.status_code} {resp.reason}: {resp.text[:300]}')
+
+
 def baixar_midia_whatsapp(media_id, access_token):
     """Baixa uma mídia recebida via WhatsApp Cloud API em 2 passos: 1) GET
     /{media_id} resolve a URL temporária + mime_type; 2) GET nessa URL com

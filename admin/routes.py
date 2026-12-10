@@ -3179,9 +3179,14 @@ def agenda_editar(ag_id):
     a_orig = db.get_or_404(Agendamento, ag_id)
     antes = _snapshot_agendamento(a_orig)
     orig_date = a_orig.data.isoformat()
+    data_antes, hora_antes = a_orig.data, a_orig.hora_inicio
     a, data_str = _build_agendamento(a_orig)
     if a is None:
         return redirect(url_for('admin.agenda', data=orig_date))
+    if a.data != data_antes or a.hora_inicio != hora_antes:
+        # Remarcação: o lembrete já enviado (se houve) valia pro horário
+        # antigo — precisa poder disparar de novo pro horário novo.
+        a.lembrete_enviado = False
     # A partir daqui `_build_agendamento` já pode ter dado flush numa Cliente
     # nova (telefone sem correspondência cadastrada) além das mudanças em
     # `a` (mesmo objeto de `a_orig`) — qualquer saída sem salvar a edição

@@ -15,3 +15,19 @@ def mesmo_telefone(a, b):
     if len(da) < 8 or len(db_) < 8:
         return False
     return da == db_
+
+
+def para_wa_id(telefone):
+    """Normaliza um telefone BR (qualquer formato salvo no cadastro) pro
+    formato que a Graph API espera em `to` ao INICIAR uma conversa (dígitos
+    com DDI 55) — mesma convenção já usada em JS no botão manual de
+    WhatsApp da agenda e em billing/infinitepay.py. Diferente de
+    mesmo_telefone/somente_digitos: aqui o DDI importa, porque é o número
+    de destino de uma chamada de API, não uma comparação. None se não for
+    um telefone BR plausível."""
+    digitos = somente_digitos(telefone)
+    if len(digitos) in (10, 11):
+        digitos = '55' + digitos
+    if len(digitos) < 12 or len(digitos) > 13:
+        return None
+    return digitos

@@ -672,7 +672,7 @@ class Agendamento(db.Model):
     status          = db.Column(db.String(20), default='agendado')
     observacoes     = db.Column(db.Text)
     como_conheceu   = db.Column(db.String(100))
-    lembrete_wa      = db.Column(db.Boolean, default=False)
+    lembrete_wa      = db.Column(db.Boolean, default=True)
     lembrete_enviado = db.Column(db.Boolean, default=False)
     created_at       = db.Column(db.DateTime, default=datetime.utcnow)
     empresa_id       = db.Column(db.Integer, db.ForeignKey('empresas.id'), nullable=True)
