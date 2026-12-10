@@ -1520,6 +1520,8 @@
 .agm-card--cancelado  { border-left-color: #9ca3af; opacity: .75; }
 .agm-card--faltou     { border-left-color: #f59e0b; }
 .agm-card--pago       { border-left-color: #16a34a; opacity: 1; }
+.agm-card--bloqueio   { border-left-color: #9b7bb8; background: rgba(155,123,184,.09); cursor: not-allowed; }
+.agm-card--bloqueio .agm-card-status { color: #6b4f8a; }
 .agm-card-hora    { font-size: .82rem; font-weight: 600; color: var(--text); }
 .agm-card-nome    { font-size: .94rem; font-weight: 700; color: var(--dark); margin: .15rem 0; }
 .agm-card-servico { font-size: .8rem; color: var(--text-muted); }
@@ -2883,8 +2885,19 @@ function _escH(s) {
     profissionalIds: (FILTRO_INICIAL.profissional_ids || []).slice(),
     profAtualId: null,
     dataSel: currentDate,
-    cache: { ini: null, fim: null, events: [] },
+    cache: { ini: null, fim: null, events: [], bloqueios: [] },
   };
+
+  // Bloqueios que valem pro dia/profissional em questão — mesma convenção
+  // do renderBloqueios desktop (profissional_id nulo = vale pra todos), mas
+  // também cruzando com a data, já que aqui o cache cobre a semana inteira
+  // de uma vez (ver agmCarregar) e não só o dia selecionado.
+  function agmBloqueiosDoDia(diaIso, profId) {
+    return agmEstado.cache.bloqueios.filter(function(bl) {
+      if (bl.profissional_id && bl.profissional_id !== profId) return false;
+      return diaIso >= bl.data_inicio && diaIso <= bl.data_fim;
+    });
+  }
 
   function agmProfissionaisDisponiveis() {
     if (!agmEstado.profissionalIds.length) return PROFS;
@@ -2987,8 +3000,9 @@ function _escH(s) {
       var evsDoDia = agmEstado.cache.events.filter(function(ev) {
         return ev.data === diaIso && ev.profissional_id === agmEstado.profAtualId;
       }).sort(function(a, b) { return a.hora_inicio < b.hora_inicio ? -1 : (a.hora_inicio > b.hora_inicio ? 1 : 0); });
+      var blsDoDia = agmBloqueiosDoDia(diaIso, agmEstado.profAtualId);
 
-      if (!evsDoDia.length) {
+      if (!evsDoDia.length && !blsDoDia.length) {
         var vazio = document.createElement('div');
         vazio.className = 'agm-dia-vazio';
         vazio.textContent = 'Nenhum agendamento.';
@@ -2998,6 +3012,16 @@ function _escH(s) {
         // horizontalmente quando os agendamentos do dia não cabem na tela.
         var cardsRow = document.createElement('div');
         cardsRow.className = 'agm-dia-cards';
+        blsDoDia.forEach(function(bl) {
+          var card = document.createElement('div');
+          card.className = 'agm-card agm-card--bloqueio';
+          var horaHtml = bl.dia_inteiro ? 'Dia todo' : (bl.hora_inicio + ' – ' + bl.hora_fim);
+          card.innerHTML =
+            '<div class="agm-card-hora">' + horaHtml + '</div>' +
+            '<div class="agm-card-nome">' + _escH(bl.motivo || 'Horário bloqueado') + '</div>' +
+            '<div class="agm-card-status">Bloqueado</div>';
+          cardsRow.appendChild(card);
+        });
         evsDoDia.forEach(function(ev) {
           var card = document.createElement('div');
           var statusClasse = (ev.comanda_status === 'fechada') ? 'pago' : ev.status;
@@ -3024,7 +3048,20 @@ function _escH(s) {
   // timeToTop/durToH/_layoutColunas, as mesmas funções da grade desktop.
   function agmRenderGrade() {
     var col = document.getElementById('agmGradeCol');
-    col.querySelectorAll('.ag-event').forEach(function(el) { el.remove(); });
+    col.querySelectorAll('.ag-event, .ag-bloqueio').forEach(function(el) { el.remove(); });
+
+    agmBloqueiosDoDia(agmEstado.dataSel, agmEstado.profAtualId).forEach(function(bl) {
+      var hi  = bl.dia_inteiro ? '07:00' : bl.hora_inicio;
+      var hf  = bl.dia_inteiro ? '22:00' : bl.hora_fim;
+      var dur = timeDiffMin(hi, hf);
+      if (dur <= 0) return;
+      var div = document.createElement('div');
+      div.className  = 'ag-bloqueio';
+      div.style.top    = timeToTop(hi) + 'px';
+      div.style.height = Math.max(dur / 30 * SLOT_H - 2, 18) + 'px';
+      div.innerHTML  = '<span>' + _escH(bl.motivo || 'Horário Indisponível') + '</span>';
+      col.appendChild(div);
+    });
 
     var evs = agmEstado.cache.events.filter(function(ev) {
       return ev.data === agmEstado.dataSel && ev.profissional_id === agmEstado.profAtualId;
@@ -3084,7 +3121,7 @@ function _escH(s) {
     fetch('/admin/agenda/dados?data=' + r.ini + '&data_fim=' + r.fim)
       .then(function(resp) { return resp.json(); })
       .then(function(data) {
-        agmEstado.cache = { ini: r.ini, fim: r.fim, events: data.events || [] };
+        agmEstado.cache = { ini: r.ini, fim: r.fim, events: data.events || [], bloqueios: data.bloqueios || [] };
         agmRenderAtual();
       })
       .catch(function() {});
@@ -3095,7 +3132,7 @@ function _escH(s) {
   // atualizam a grade do desktop sozinhas, mas não sabem que esta visão
   // mobile existe nem com que intervalo de datas ela está trabalhando.
   window._agmRefresh = function() {
-    agmEstado.cache = { ini: null, fim: null, events: [] };
+    agmEstado.cache = { ini: null, fim: null, events: [], bloqueios: [] };
     agmCarregar();
   };
 
