@@ -155,6 +155,17 @@ def signup():
     db.session.add(user)
     db.session.flush()
 
+    # Profissional companheiro — garante que a dona da conta já apareça no
+    # cadastro de Profissionais (tela que substitui "Usuários" pra empresas),
+    # sem agenda (é administradora, não presta serviço) e sem alterar
+    # user.role, que é quem decide a permissão.
+    from models import Profissional
+    profissional = Profissional(nome=nome_user, email=email, perfil_acesso='administrador',
+                                 tem_agenda=False, ativo=True, empresa_id=empresa.id)
+    db.session.add(profissional)
+    db.session.flush()
+    user.profissional_id = profissional.id
+
     # Seed de dados padrão
     _seed_empresa(db, empresa)
 

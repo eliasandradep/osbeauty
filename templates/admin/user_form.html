@@ -37,38 +37,17 @@
       <label>Confirmar senha</label>
       <input type="password" name="confirm" />
     </div>
-    {% if user and user.role == 'profissional' %}
-    <div class="form-group">
-      <label>Papel (nível de acesso)</label>
-      <p style="font-size:.85rem;color:var(--text-muted);margin:.2rem 0 0">
-        Profissional — vinculado ao cadastro de
-        {% if user.profissional %}
-        <a href="{{ url_for('admin.profissional_detalhe', prof_id=user.profissional_id) }}">{{ user.profissional.nome }}</a>.
-        {% else %}
-        um profissional.
-        {% endif %}
-        O papel não é editável por aqui; gerencie pelo cadastro de Profissionais.
-      </p>
-    </div>
-    {% elif current_user.has_role('empresa_admin', 'saas_admin') %}
     <div class="form-group">
       <label>Papel (nível de acesso)</label>
       <select name="role">
-        {% for role_val, role_label in roles %}
-          {% if role_val != 'saas_admin' or current_user.role == 'saas_admin' %}
-            {% if role_val != 'profissional' %}
-            <option value="{{ role_val }}" {{ 'selected' if user and user.role == role_val else '' }}>
-              {{ role_label }}
-            </option>
-            {% endif %}
-          {% endif %}
-        {% endfor %}
+        <option value="saas_admin" selected>SaaS Admin</option>
       </select>
       <p style="font-size:.75rem;color:var(--text-muted);margin:.3rem 0 0">
-        Contas de profissional (com agenda própria) são criadas pelo cadastro de Profissionais, não por aqui.
+        Esta tela é exclusiva pra contas da plataforma (SaaS Admin). Contas de
+        administrador/recepção/profissional de uma empresa são criadas e
+        gerenciadas pelo cadastro de Profissionais dela.
       </p>
     </div>
-    {% endif %}
     <div class="form-actions">
       <button type="submit" class="btn-primary">{{ 'Salvar alterações' if user else 'Criar usuário' }}</button>
       <a href="{{ url_for('admin.users') }}" class="btn-secondary">Cancelar</a>

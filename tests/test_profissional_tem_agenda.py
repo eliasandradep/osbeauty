@@ -95,7 +95,7 @@ def test_tem_agenda_false_nao_afeta_login_nem_permissao(client):
     db.session.commit()
     _login_perfil(client, empresa, 'administrador', prof)
 
-    for url in ('/admin/dashboard', '/admin/metrics', '/admin/configuracoes', '/admin/users'):
+    for url in ('/admin/dashboard', '/admin/metrics', '/admin/configuracoes', '/admin/unidades'):
         resp = client.get(url)
         assert resp.status_code == 200, f'{url} deveria ser 200, veio {resp.status_code}'
 

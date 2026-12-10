@@ -638,15 +638,17 @@ def lead_marcar_spam(lead_id):
 @admin_bp.route('/users')
 @login_required
 def users():
-    all_users = tq(User).order_by(User.created_at.desc()).all()
+    if current_user.role != 'saas_admin':
+        abort(404)
+    all_users = User.query.filter_by(role='saas_admin').order_by(User.created_at.desc()).all()
     return render_template('admin/users.html', users=all_users)
 
 
 @admin_bp.route('/users/new', methods=['GET', 'POST'])
 @login_required
 def user_new():
-    if not current_user.has_role('empresa_admin', 'saas_admin'):
-        abort(403)
+    if current_user.role != 'saas_admin':
+        abort(404)
 
     if request.method == 'POST':
         name     = request.form.get('name', '').strip()
@@ -657,9 +659,9 @@ def user_new():
         password = request.form.get('password', '')
         confirm  = request.form.get('confirm', '')
 
-        requested_role = request.form.get('role', 'empresa_admin')
-        if requested_role == 'saas_admin' and current_user.role != 'saas_admin':
-            flash('Você não tem permissão para atribuir o papel SaaS Admin.', 'error')
+        requested_role = request.form.get('role', 'saas_admin')
+        if requested_role in ('empresa_admin', 'recepcionista'):
+            flash('Contas de administrador/recepção de uma empresa são criadas pelo cadastro de Profissionais dela, não por aqui.', 'error')
             return render_template('admin/user_form.html', user=None, roles=ROLES)
         if requested_role == 'profissional':
             flash('Contas de profissional são criadas pelo cadastro de Profissionais, não por aqui.', 'error')
@@ -689,7 +691,9 @@ def user_new():
 @admin_bp.route('/users/<int:user_id>/edit', methods=['GET', 'POST'])
 @login_required
 def user_edit(user_id):
-    user = tq(User).filter_by(id=user_id).first_or_404()
+    if current_user.role != 'saas_admin':
+        abort(404)
+    user = User.query.filter_by(id=user_id, role='saas_admin').first_or_404()
 
     if request.method == 'POST':
         name     = request.form.get('name', '').strip()
@@ -714,11 +718,8 @@ def user_edit(user_id):
             flash('CPF já cadastrado para outro usuário.', 'error')
         else:
             requested_role = request.form.get('role', user.role)
-            if requested_role == 'saas_admin' and current_user.role != 'saas_admin':
-                flash('Você não tem permissão para atribuir o papel SaaS Admin.', 'error')
-                return render_template('admin/user_form.html', user=user, roles=ROLES)
-            if requested_role == 'profissional' and user.role != 'profissional':
-                flash('Contas de profissional são criadas pelo cadastro de Profissionais, não por aqui.', 'error')
+            if requested_role in ('empresa_admin', 'recepcionista', 'profissional'):
+                flash('Contas de empresa/profissional são gerenciadas pelo cadastro de Profissionais dela, não por aqui.', 'error')
                 return render_template('admin/user_form.html', user=user, roles=ROLES)
 
             user.name     = name
@@ -726,8 +727,7 @@ def user_edit(user_id):
             user.email    = email
             user.phone    = phone
             user.cpf      = cpf or None
-            if current_user.has_role('empresa_admin', 'saas_admin'):
-                user.role = requested_role
+            user.role     = requested_role
             if password:
                 if password != confirm:
                     flash('As senhas não coincidem.', 'error')
@@ -746,7 +746,9 @@ def user_edit(user_id):
 @admin_bp.route('/users/<int:user_id>/delete', methods=['POST'])
 @login_required
 def user_delete(user_id):
-    user = tq(User).filter_by(id=user_id).first_or_404()
+    if current_user.role != 'saas_admin':
+        abort(404)
+    user = User.query.filter_by(id=user_id, role='saas_admin').first_or_404()
     if user.id == current_user.id:
         flash('Você não pode remover sua própria conta.', 'error')
     else:

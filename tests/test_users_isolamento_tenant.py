@@ -1,12 +1,13 @@
-"""Correção de segurança: /admin/users, /admin/users/<id>/edit e
+"""Correção de segurança original: /admin/users, /admin/users/<id>/edit e
 /admin/users/<id>/delete buscavam o User por `User.query`/`db.get_or_404`
 puro, sem filtro de empresa — um administrador de uma empresa conseguia ver,
-editar e excluir usuários de QUALQUER outra empresa (inclusive alterar papel
-e resetar senha). Corrigido pra usar `tq(User)` (helper de tenant-scoping já
-usado em todo o resto do admin, ver admin/tenant.py), mesmo padrão aplicado
-antes em ContaPagar/ContaReceber (ver tests/test_conta_pagar_editar.py)."""
+editar e excluir usuários de QUALQUER outra empresa. Na Etapa 2 essas rotas
+passaram a ser exclusivas de saas_admin (ver test_user_profissional_redundancia.py),
+o que por si só já bloqueia qualquer administrador de empresa — os testes
+abaixo confirmam isso e que saas_admin, gerenciando contas da plataforma,
+não lista nem alcança usuários de empresa."""
 from models import db, User
-from tests.conftest import make_empresa
+from tests.conftest import make_empresa, _slug_unico
 
 
 def _login_admin(client, empresa):
@@ -19,22 +20,23 @@ def _login_admin(client, empresa):
     return user
 
 
-def test_listagem_de_usuarios_nao_mostra_outras_empresas(client):
-    empresa_a = make_empresa()
-    empresa_b = make_empresa()
-    admin_a = _login_admin(client, empresa_a)
-    user_b = User(name='Recepção B', username=f'recepb{empresa_b.id}', email=f'recepb{empresa_b.id}@teste.com',
-                  empresa_id=empresa_b.id, role='recepcionista')
-    user_b.set_password('senha123')
-    db.session.add(user_b)
+def _login_saas_admin(client):
+    tag = _slug_unico('saasadmin')
+    user = User(name='SaaS Admin', username=tag, email=f'{tag}@teste.com', role='saas_admin')
+    user.set_password('senha123')
+    db.session.add(user)
     db.session.commit()
-
-    html = client.get('/admin/users').data.decode('utf-8')
-    assert admin_a.name in html
-    assert 'Recepção B' not in html
+    client.post('/admin/login', data={'email': user.email, 'password': 'senha123'}, follow_redirects=True)
+    return user
 
 
-def test_nao_edita_usuario_de_outra_empresa(client):
+def test_empresa_admin_nao_acessa_listagem_de_usuarios(client):
+    empresa = make_empresa()
+    _login_admin(client, empresa)
+    assert client.get('/admin/users').status_code == 404
+
+
+def test_empresa_admin_nao_edita_nem_exclui_usuario_de_outra_empresa(client):
     empresa_a = make_empresa()
     empresa_b = make_empresa()
     _login_admin(client, empresa_a)
@@ -45,30 +47,27 @@ def test_nao_edita_usuario_de_outra_empresa(client):
     db.session.commit()
     user_b_id = user_b.id
 
-    resp_get = client.get(f'/admin/users/{user_b_id}/edit')
-    assert resp_get.status_code == 404
-
+    assert client.get(f'/admin/users/{user_b_id}/edit').status_code == 404
     resp_post = client.post(f'/admin/users/{user_b_id}/edit', data={
         'name': 'Sequestrado', 'username': f'recepb{empresa_b.id}', 'email': f'recepb{empresa_b.id}@teste.com',
         'role': 'empresa_admin',
     })
     assert resp_post.status_code == 404
+    assert client.post(f'/admin/users/{user_b_id}/delete').status_code == 404
+
     db.session.refresh(user_b)
     assert user_b.name == 'Recepção B'
     assert user_b.role == 'recepcionista'
 
 
-def test_nao_exclui_usuario_de_outra_empresa(client):
-    empresa_a = make_empresa()
-    empresa_b = make_empresa()
-    _login_admin(client, empresa_a)
-    user_b = User(name='Recepção B', username=f'recepb{empresa_b.id}', email=f'recepb{empresa_b.id}@teste.com',
-                  empresa_id=empresa_b.id, role='recepcionista')
-    user_b.set_password('senha123')
-    db.session.add(user_b)
+def test_saas_admin_nao_ve_usuarios_de_empresa_na_listagem(client):
+    empresa = make_empresa()
+    user_empresa = User(name='Recepção Empresa', username=f'recepemp{empresa.id}', email=f'recepemp{empresa.id}@teste.com',
+                         empresa_id=empresa.id, role='recepcionista')
+    user_empresa.set_password('senha123')
+    db.session.add(user_empresa)
     db.session.commit()
-    user_b_id = user_b.id
 
-    resp = client.post(f'/admin/users/{user_b_id}/delete')
-    assert resp.status_code == 404
-    assert db.session.get(User, user_b_id) is not None
+    _login_saas_admin(client)
+    html = client.get('/admin/users').data.decode('utf-8')
+    assert 'Recepção Empresa' not in html

@@ -235,7 +235,9 @@
         </a>
         <div class="snav-group-items">
           <a href="{{ url_for('admin.configuracoes') }}" class="snav-sub {% if ep in ['admin.configuracoes','admin.unidades'] %}active{% endif %}">Empresa</a>
+          {% if current_user.role == 'saas_admin' %}
           <a href="{{ url_for('admin.users') }}"        class="snav-sub {% if 'user' in ep %}active{% endif %}">Usuários</a>
+          {% endif %}
           <a href="{{ url_for('admin.themes') }}"       class="snav-sub {% if 'theme' in ep %}active{% endif %}">Temas</a>
           <a href="{{ url_for('admin.integracoes') }}"  class="snav-sub {% if 'integracoes' in ep %}active{% endif %}">Integrações</a>
           <a href="{{ url_for('admin.contatos_ignorados') }}" class="snav-sub {% if 'contato_ignorado' in ep %}active{% endif %}">Contatos ignorados</a>

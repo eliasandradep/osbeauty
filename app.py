@@ -512,6 +512,35 @@ def _backfill_profissional_logins():
         db.session.rollback()
 
 
+def _backfill_usuarios_sem_profissional():
+    """Garante que todo User de empresa (empresa_admin/recepcionista) tenha
+    um Profissional companheiro — pré-requisito pra aposentar a tela de
+    Usuários em favor do cadastro de Profissionais. Não altera user.role:
+    current_perfil() resolve por role, então isso é só vínculo, não afeta
+    permissão."""
+    try:
+        orfaos = User.query.filter(
+            User.role.in_(['empresa_admin', 'recepcionista']),
+            User.profissional_id.is_(None),
+        ).all()
+    except Exception:
+        return
+    if not orfaos:
+        return
+    try:
+        for u in orfaos:
+            perfil = 'administrador' if u.role == 'empresa_admin' else 'recepcao'
+            p = Profissional(nome=u.name, email=u.email, telefone=u.phone,
+                              perfil_acesso=perfil, tem_agenda=False,
+                              ativo=u.is_active, empresa_id=u.empresa_id)
+            db.session.add(p)
+            db.session.flush()
+            u.profissional_id = p.id
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
 with app.app_context():
     _migrate_expedientes()
     _migrate_settings_schema()
@@ -639,6 +668,7 @@ with app.app_context():
     _backfill_empresa_id()
     _seed_street_view_unidades_renata_rosa()
     _backfill_profissional_logins()
+    _backfill_usuarios_sem_profissional()
     _seed_servicos()
     _seed_planos()
     _migrate_planos_tipo()
