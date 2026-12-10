@@ -107,6 +107,7 @@ def listar_ativos(canal, access_token):
                             'identificador_externo': num['id'],
                             'nome_conta': num.get('verified_name') or num.get('display_phone_number') or num['id'],
                             'numero_whatsapp': num.get('display_phone_number'),
+                            'waba_id': waba['id'],
                         })
         return ativos
 
@@ -216,6 +217,50 @@ def enviar_template_whatsapp(identificador_externo, destinatario_wa_id, template
     )
     if not resp.ok:
         raise RuntimeError(f'{resp.status_code} {resp.reason}: {resp.text[:300]}')
+
+
+_STATUS_META_PARA_PT = {'PENDING': 'pendente', 'APPROVED': 'aprovado', 'REJECTED': 'rejeitado'}
+
+
+def submeter_template_whatsapp(waba_id, template_id, nome, idioma, corpo, exemplo, access_token):
+    """Cria (template_id=None) ou edita (template_id preenchido) um Message
+    Template de WhatsApp via Business Management API. Edição evita criar um
+    template duplicado toda vez que o tenant ajusta o texto depois de uma
+    rejeição ou já aprovado — a Meta não permite dois templates com o mesmo
+    nome+idioma no mesmo WABA. Retorna (status_pt, meta_id); meta_id só vem
+    preenchido na criação (edição não devolve id novo, mantém o mesmo)."""
+    components = [{'type': 'BODY', 'text': corpo, 'example': {'body_text': [exemplo]}}] if exemplo \
+        else [{'type': 'BODY', 'text': corpo}]
+    if template_id:
+        resp = requests.post(f'{GRAPH_URL}/{template_id}', params={'access_token': access_token},
+                              json={'components': components}, timeout=15)
+        if not resp.ok:
+            raise RuntimeError(f'{resp.status_code} {resp.reason}: {resp.text[:300]}')
+        return 'pendente', template_id
+
+    resp = requests.post(f'{GRAPH_URL}/{waba_id}/message_templates', params={'access_token': access_token},
+                          json={'name': nome, 'language': idioma, 'category': 'UTILITY', 'components': components},
+                          timeout=15)
+    if not resp.ok:
+        raise RuntimeError(f'{resp.status_code} {resp.reason}: {resp.text[:300]}')
+    body = resp.json()
+    status = _STATUS_META_PARA_PT.get(body.get('status'), 'pendente')
+    return status, body['id']
+
+
+def status_template_whatsapp(template_id, access_token):
+    """Consulta status atual de um Message Template (pendente/aprovado/rejeitado)
+    e o motivo de rejeição da Meta, se houver. Retorna (status_pt, motivo|None)."""
+    resp = requests.get(f'{GRAPH_URL}/{template_id}', params={
+        'fields': 'status,rejected_reason', 'access_token': access_token,
+    }, timeout=15)
+    if not resp.ok:
+        raise RuntimeError(f'{resp.status_code} {resp.reason}: {resp.text[:300]}')
+    body = resp.json()
+    status = _STATUS_META_PARA_PT.get(body.get('status'), 'pendente')
+    motivo = body.get('rejected_reason')
+    motivo = motivo if motivo and motivo != 'NONE' else None
+    return status, motivo
 
 
 def baixar_midia_whatsapp(media_id, access_token):

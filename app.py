@@ -577,6 +577,13 @@ with app.app_context():
     _safe_add_col('contas_pagar',   'unidade_id',   'INTEGER')
     _safe_add_col('contas_receber', 'unidade_id',   'INTEGER')
     _safe_add_col('integracoes_meta','numero_whatsapp',    'VARCHAR(30)')
+    _safe_add_col('integracoes_meta','waba_id',                      'VARCHAR(100)')
+    _safe_add_col('integracoes_meta','confirmacao_template_texto',   'TEXT')
+    _safe_add_col('integracoes_meta','confirmacao_template_params',  'TEXT')
+    _safe_add_col('integracoes_meta','confirmacao_template_meta_id', 'VARCHAR(50)')
+    _safe_add_col('integracoes_meta','confirmacao_template_status',  'VARCHAR(20)')
+    _safe_add_col('integracoes_meta','confirmacao_template_motivo',  'TEXT')
+    _safe_add_col('integracoes_meta','confirmacao_template_enviado_em', 'TIMESTAMP')
     _safe_add_col('profissionais', 'obs',                 'TEXT')
     _safe_add_col('profissionais', 'perfil_acesso',       "VARCHAR(20) DEFAULT 'profissional'")
     _safe_add_col('profissionais', 'agendamento_online',
@@ -816,6 +823,34 @@ def _enviar_lembretes_confirmacao_presenca():
             app.logger.exception('Falha ao enviar lembretes de confirmação de presença')
 
 
+def _atualizar_status_templates_whatsapp():
+    """Consulta na Meta o status (pendente/aprovado/rejeitado) dos Message
+    Templates de confirmação de presença submetidos pelos tenants — a
+    aprovação em si é decidida pela Meta, isso só reflete o resultado.
+    Ver admin/routes.py::configuracoes (section 'confirmacao_whatsapp')."""
+    with app.app_context():
+        import meta_client
+        from crypto_utils import decrypt_token
+        from models import IntegracaoMeta
+        pendentes = IntegracaoMeta.query.filter(
+            IntegracaoMeta.canal == 'whatsapp',
+            IntegracaoMeta.confirmacao_template_status == 'pendente',
+            IntegracaoMeta.confirmacao_template_meta_id.isnot(None),
+        ).all()
+        for integ in pendentes:
+            try:
+                token = decrypt_token(integ.access_token_enc)
+                status, motivo = meta_client.status_template_whatsapp(
+                    integ.confirmacao_template_meta_id, token)
+                if status != integ.confirmacao_template_status:
+                    integ.confirmacao_template_status = status
+                    integ.confirmacao_template_motivo = motivo
+                    db.session.commit()
+            except Exception:
+                app.logger.exception(
+                    'Falha ao consultar status do template de confirmação (integracao %s)', integ.id)
+
+
 # Evita registrar o job duas vezes por causa do reloader do Flask em dev
 # (processo pai sem WERKZEUG_RUN_MAIN não deve rodar; processo filho, ou
 # produção sem debug/reloader, deve).
@@ -824,6 +859,7 @@ if not app.debug or os.environ.get('WERKZEUG_RUN_MAIN') == 'true':
     _scheduler.add_job(_sincronizar_todas_contas_ads, 'cron', hour=6, minute=0)
     _scheduler.add_job(_marcar_leads_rr_aguardando_cliente, 'interval', hours=1)
     _scheduler.add_job(_enviar_lembretes_confirmacao_presenca, 'interval', minutes=15)
+    _scheduler.add_job(_atualizar_status_templates_whatsapp, 'interval', minutes=30)
     _scheduler.start()
 
 

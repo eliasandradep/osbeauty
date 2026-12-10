@@ -251,6 +251,17 @@ class IntegracaoMeta(db.Model):
     conectado_por_user_id = db.Column(db.Integer, db.ForeignKey('users.id'))
     empresa               = db.relationship('Empresa', backref='integracoes_meta')
 
+    # WhatsApp Business Account id — só canal='whatsapp'; necessário pra
+    # submeter/editar Message Template via Business Management API (o
+    # phone_number_id em identificador_externo não serve pra isso).
+    waba_id                         = db.Column(db.String(100))
+    confirmacao_template_texto      = db.Column(db.Text)       # texto com {nome}/{empresa}/{data}/{hora}/{servico}
+    confirmacao_template_params     = db.Column(db.Text)       # JSON: ["nome","empresa",...] na ordem de aparição no texto
+    confirmacao_template_meta_id    = db.Column(db.String(50)) # id devolvido pela Meta na criação do template
+    confirmacao_template_status     = db.Column(db.String(20)) # None|pendente|aprovado|rejeitado
+    confirmacao_template_motivo     = db.Column(db.Text)       # rejected_reason da Meta, se houver
+    confirmacao_template_enviado_em = db.Column(db.DateTime)
+
     __table_args__ = (db.UniqueConstraint('canal', 'identificador_externo', name='uq_integracao_canal_ext'),)
 
     def canal_label(self):

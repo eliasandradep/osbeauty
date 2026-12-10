@@ -193,4 +193,86 @@ ta.addEventListener('input', updateBday);
 updateBday();
 </script>
 
+
+{# ── Confirmação de Presença (WhatsApp) ──────────────────────────────────── #}
+<div class="card" style="max-width:640px;margin-top:1.5rem">
+  <div class="card__header">
+    <h3>Confirmação de Presença (WhatsApp)</h3>
+    <span style="font-size:.78rem;color:var(--text-muted)">Enviada automaticamente 24h antes do agendamento</span>
+  </div>
+
+  {% if not integracao_whatsapp %}
+    <p style="font-size:.85rem;color:var(--text-muted)">
+      Conecte o WhatsApp em <a href="{{ url_for('admin.integracoes') }}">Integrações</a> antes de configurar a confirmação de presença.
+    </p>
+  {% else %}
+    {% set status_map = {
+      'pendente':  ('Pendente de aprovação na Meta', '#8a6d1a', '#fdf3d8'),
+      'aprovado':  ('Aprovado', '#1a7a3c', '#dcf3e4'),
+      'rejeitado': ('Rejeitado', '#a32020', '#fbe0e0'),
+    } %}
+    {% set label, cor, fundo = status_map.get(confirmacao_template_status, ('Não configurado', 'var(--text-muted)', 'var(--bg-sidebar,#f2f2f2)')) %}
+    <div style="margin-bottom:1rem">
+      <span style="display:inline-block;font-size:.78rem;font-weight:600;padding:.25rem .6rem;
+                    border-radius:12px;color:{{ cor }};background:{{ fundo }}">{{ label }}</span>
+      {% if confirmacao_template_status == 'rejeitado' and confirmacao_template_motivo %}
+        <div style="font-size:.78rem;color:#a32020;margin-top:.3rem">Motivo da Meta: {{ confirmacao_template_motivo }}</div>
+      {% endif %}
+    </div>
+
+    <form method="POST" action="{{ url_for('admin.configuracoes') }}">
+      <input type="hidden" name="section" value="confirmacao_whatsapp" />
+
+      <div class="form-group" style="margin-bottom:1rem">
+        <label style="font-size:.82rem;font-weight:500">
+          Template da mensagem
+          <span style="font-weight:400;color:var(--text-muted)">
+            — use <code>{nome}</code>, <code>{empresa}</code>, <code>{data}</code>, <code>{hora}</code>, <code>{servico}</code>
+          </span>
+        </label>
+        <textarea name="confirmacao_message" rows="5"
+                  style="width:100%;margin-top:.4rem;font-size:.88rem"
+                  id="confMsg">{{ confirmacao_template_texto }}</textarea>
+      </div>
+
+      <div style="background:var(--bg-sidebar,#f8f5f3);border:1px solid var(--border);border-radius:6px;
+                  padding:.7rem .9rem;font-size:.83rem;margin-bottom:1.2rem;color:var(--text-muted)">
+        <strong>Prévia:</strong>
+        <span id="confPreviewText" style="color:var(--text)"></span>
+      </div>
+
+      <p style="font-size:.78rem;color:var(--text-muted);margin-bottom:1rem">
+        Alterar o texto envia o template de novo para aprovação da Meta — a versão em uso continua
+        valendo até a nova ser aprovada.
+      </p>
+
+      <div class="form-actions" style="margin-top:0">
+        <button type="submit" class="btn-primary">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+               style="margin-right:.3rem"><polyline points="20 6 9 17 4 12"/></svg>
+          Salvar e enviar para aprovação da Meta
+        </button>
+      </div>
+    </form>
+
+    <script>
+    (function () {
+      var ta2      = document.getElementById('confMsg');
+      var preview2 = document.getElementById('confPreviewText');
+      var nomeEmpresa = {{ (empresa.nome if empresa else 'Studio') | tojson }};
+      function updateConf() {
+        preview2.textContent = ta2.value
+          .replace(/{nome}/g, 'Maria')
+          .replace(/{empresa}/g, nomeEmpresa)
+          .replace(/{data}/g, '15/03')
+          .replace(/{hora}/g, '14:00')
+          .replace(/{servico}/g, 'Corte de Cabelo');
+      }
+      ta2.addEventListener('input', updateConf);
+      updateConf();
+    })();
+    </script>
+  {% endif %}
+</div>
+
 {% endblock %}

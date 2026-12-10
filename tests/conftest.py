@@ -91,13 +91,18 @@ def make_empresa(plano='pro', atendimento_ia_ativo=True, status='ativa', nome='E
     return emp
 
 
-def make_integracao_whatsapp(empresa, identificador_externo=None):
+def make_integracao_whatsapp(empresa, identificador_externo=None, confirmacao_template_status='aprovado'):
+    import json as _json
     integ = IntegracaoMeta(
         empresa_id=empresa.id, canal='whatsapp',
         identificador_externo=identificador_externo or _slug_unico('phoneid'),
         numero_whatsapp='5511999990000',
         access_token_enc=encrypt_token('fake-token'),
         status='conectado',
+        waba_id=_slug_unico('waba'),
+        confirmacao_template_status=confirmacao_template_status,
+        confirmacao_template_params=_json.dumps(['nome', 'empresa', 'data', 'hora', 'servico'])
+            if confirmacao_template_status else None,
     )
     db.session.add(integ)
     db.session.commit()

@@ -123,6 +123,24 @@ def test_falha_no_envio_nao_marca_lembrete_enviado(monkeypatch):
     db.session.commit()
 
 
+def test_template_nao_aprovado_nao_recebe_lembrete(monkeypatch):
+    empresa = make_empresa()
+    make_integracao_whatsapp(empresa, confirmacao_template_status='pendente')
+    servico, prof = make_booking_setup(empresa)
+    ag = _criar_agendamento(empresa, servico, prof, daqui_a_horas=23)
+
+    enviados = []
+    _mock_envio(monkeypatch, enviados)
+    enviar_lembretes_pendentes()
+
+    assert enviados == []
+    db.session.refresh(ag)
+    assert ag.lembrete_enviado is False
+    # Neutraliza (mesma razão do teste de falha de envio acima).
+    ag.lembrete_wa = False
+    db.session.commit()
+
+
 def test_sem_integracao_whatsapp_nao_quebra(monkeypatch):
     empresa = make_empresa()
     servico, prof = make_booking_setup(empresa)

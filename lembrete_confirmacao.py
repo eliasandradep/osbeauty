@@ -22,6 +22,7 @@ contra o banco — "tem algum Agendamento desse telefone/empresa com
 status='agendado' e lembrete_enviado=True?" Se houver mais de um (raro),
 aplica na mais próxima e confirma qual foi afetado na resposta.
 """
+import json
 import logging
 import os
 import re
@@ -86,19 +87,26 @@ def _enviar_lembrete(a):
     integ = _integracao_whatsapp(a.empresa_id)
     if not integ:
         return
+    # Só tenta enviar depois que o template customizado do tenant foi
+    # aprovado pela Meta (ver admin/routes.py::configuracoes, section
+    # 'confirmacao_whatsapp') — sem isso a chamada à Graph API só falharia.
+    if integ.confirmacao_template_status != 'aprovado':
+        return
     wa_id = para_wa_id(a.telefone)
     if not wa_id:
         return
     token = decrypt_token(integ.access_token_enc)
+    valores = {
+        'nome': a.nome_cliente,
+        'empresa': integ.empresa.nome,
+        'data': a.data.strftime('%d/%m'),
+        'hora': a.hora_inicio.strftime('%H:%M'),
+        'servico': _servico_nome(a),
+    }
+    tokens = json.loads(integ.confirmacao_template_params or '[]')
     componentes = [{
         'type': 'body',
-        'parameters': [
-            {'type': 'text', 'text': a.nome_cliente},
-            {'type': 'text', 'text': integ.empresa.nome},
-            {'type': 'text', 'text': a.data.strftime('%d/%m')},
-            {'type': 'text', 'text': a.hora_inicio.strftime('%H:%M')},
-            {'type': 'text', 'text': _servico_nome(a)},
-        ],
+        'parameters': [{'type': 'text', 'text': valores[tok]} for tok in tokens],
     }]
     meta_client.enviar_template_whatsapp(integ.identificador_externo, wa_id, TEMPLATE_NOME,
                                          TEMPLATE_IDIOMA, componentes, token)

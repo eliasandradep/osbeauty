@@ -42,7 +42,7 @@ from renata_rosa_bot.indicadores import calcular_indicadores as rr_calcular_indi
 from renata_rosa_bot.menu import (get_or_create_menu_config as rr_get_or_create_menu_config,
                                    atualizar_opcoes as rr_atualizar_opcoes)
 import meta_client
-from crypto_utils import encrypt_token
+from crypto_utils import encrypt_token, decrypt_token
 
 
 # ── Auth ─────────────────────────────────────────────────────────────────────
@@ -864,6 +864,26 @@ _DEFAULT_BIRTHDAY_MSG = (
     'Com carinho, Renata Rosa. 💛'
 )
 
+_DEFAULT_CONFIRMACAO_MSG = (
+    'Olá, {nome}! Confirmando seu agendamento na {empresa} no dia {data} às {hora} ({servico}). '
+    'Para confirmar sua presença, responda SIM. Para cancelar, responda NÃO.'
+)
+
+_TOKENS_CONFIRMACAO = ['nome', 'empresa', 'data', 'hora', 'servico']
+
+
+def _tokens_no_texto(texto):
+    """Tokens {nome}/{empresa}/{data}/{hora}/{servico} presentes no texto,
+    na ordem da primeira aparição (determina a ordem dos {{n}} do Message
+    Template na Meta)."""
+    padrao = re.compile(r'\{(' + '|'.join(_TOKENS_CONFIRMACAO) + r')\}')
+    vistos = []
+    for m in padrao.finditer(texto):
+        tok = m.group(1)
+        if tok not in vistos:
+            vistos.append(tok)
+    return vistos
+
 
 def _get_setting(key, default=''):
     return get_setting(key, default)
@@ -921,16 +941,64 @@ def configuracoes():
                 _save_setting('birthday_message', msg[:200])
             flash('Configurações salvas com sucesso.', 'success')
 
+        elif section == 'confirmacao_whatsapp':
+            texto = request.form.get('confirmacao_message', '').strip()
+            if not texto:
+                flash('Informe o texto da mensagem de confirmação.', 'error')
+                return redirect(url_for('admin.configuracoes'))
+
+            integ = tq(IntegracaoMeta).filter_by(canal='whatsapp', status='conectado').first()
+            if not integ or not integ.waba_id:
+                flash('Conecte o WhatsApp em Integrações antes de configurar a confirmação de presença.', 'error')
+                return redirect(url_for('admin.configuracoes'))
+
+            tokens = _tokens_no_texto(texto)
+            corpo = texto
+            for i, tok in enumerate(tokens, start=1):
+                corpo = corpo.replace('{' + tok + '}', '{{' + str(i) + '}}')
+            exemplos_map = {
+                'nome': 'Maria', 'empresa': (empresa.nome if empresa else 'Studio'),
+                'data': '15/03', 'hora': '14:00', 'servico': 'Corte de Cabelo',
+            }
+            exemplo = [exemplos_map[tok] for tok in tokens]
+
+            import lembrete_confirmacao
+            try:
+                token_acesso = decrypt_token(integ.access_token_enc)
+                status, meta_id = meta_client.submeter_template_whatsapp(
+                    integ.waba_id, integ.confirmacao_template_meta_id,
+                    lembrete_confirmacao.TEMPLATE_NOME, lembrete_confirmacao.TEMPLATE_IDIOMA,
+                    corpo, exemplo, token_acesso)
+            except Exception as e:
+                flash(f'Não foi possível enviar o template para aprovação da Meta: {e}', 'error')
+                return redirect(url_for('admin.configuracoes'))
+
+            integ.confirmacao_template_texto      = texto
+            integ.confirmacao_template_params     = json.dumps(tokens)
+            integ.confirmacao_template_meta_id    = meta_id
+            integ.confirmacao_template_status     = status
+            integ.confirmacao_template_motivo     = None
+            integ.confirmacao_template_enviado_em = datetime.utcnow()
+            db.session.commit()
+            flash('Mensagem enviada para aprovação da Meta. A confirmação automática passa a valer depois de aprovada.', 'success')
+
         return redirect(url_for('admin.configuracoes'))
 
     birthday_message  = _get_setting('birthday_message', _DEFAULT_BIRTHDAY_MSG)
     logo_habilitado   = empresa and empresa.plano not in ('trial', 'free')
     integracao_whatsapp = tq(IntegracaoMeta).filter_by(canal='whatsapp', status='conectado').first()
+    confirmacao_template_texto  = (integracao_whatsapp.confirmacao_template_texto if integracao_whatsapp else None) \
+        or _DEFAULT_CONFIRMACAO_MSG
+    confirmacao_template_status = integracao_whatsapp.confirmacao_template_status if integracao_whatsapp else None
+    confirmacao_template_motivo = integracao_whatsapp.confirmacao_template_motivo if integracao_whatsapp else None
 
     return render_template('admin/configuracoes.html',
         birthday_message=birthday_message,
         logo_habilitado=logo_habilitado,
         integracao_whatsapp=integracao_whatsapp,
+        confirmacao_template_texto=confirmacao_template_texto,
+        confirmacao_template_status=confirmacao_template_status,
+        confirmacao_template_motivo=confirmacao_template_motivo,
     )
 
 
@@ -1068,6 +1136,7 @@ def integracoes_meta_callback():
         integ.empresa_id = g.empresa_id
         integ.nome_conta = ativo['nome_conta']
         integ.numero_whatsapp = ativo.get('numero_whatsapp')
+        integ.waba_id = ativo.get('waba_id')
         # Messenger/Instagram exigem o Page Access Token (retornado por conta em
         # /me/accounts) para o Send API — o token de usuário trocado acima só
         # serve para listar as contas, não para enviar mensagens em nome delas.
