@@ -554,6 +554,8 @@ with app.app_context():
                   'BOOLEAN DEFAULT TRUE'  if _pg else 'INTEGER DEFAULT 1')
     _safe_add_col('profissionais', 'agendamentos_simult',
                   'BOOLEAN DEFAULT FALSE' if _pg else 'INTEGER DEFAULT 0')
+    _safe_add_col('profissionais', 'tem_agenda',
+                  'BOOLEAN DEFAULT TRUE'  if _pg else 'INTEGER DEFAULT 1')
     _safe_add_col('profissionais', 'unidade_id',
                   'INTEGER REFERENCES unidades(id)'    if _pg else 'INTEGER')
     _safe_add_col('profissionais', 'expediente_id',

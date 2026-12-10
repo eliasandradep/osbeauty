@@ -587,6 +587,7 @@ class Profissional(db.Model):
     perfil_acesso       = db.Column(db.String(20), default='profissional')
     agendamento_online  = db.Column(db.Boolean, default=True)
     agendamentos_simult = db.Column(db.Boolean, default=False)
+    tem_agenda          = db.Column(db.Boolean, default=True)  # False = não aparece como coluna na Agenda
     unidade_id          = db.Column(db.Integer, db.ForeignKey('unidades.id'), nullable=True)
     expediente_id       = db.Column(db.Integer, db.ForeignKey('expedientes.id'), nullable=True)
     # categoria_id mantido para compatibilidade com coluna existente no banco

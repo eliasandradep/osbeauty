@@ -289,6 +289,19 @@
               </label>
             </div>
 
+            <div class="restricao-item">
+              <div class="restricao-item-text">
+                <strong>Aparece na Agenda</strong>
+                <span>Desmarque se este cadastro não presta serviços (ex.: administrador ou recepção
+                sem atendimento) — ele some do calendário, mas mantém login e permissões normalmente.</span>
+              </div>
+              <label class="ptoggle">
+                <input type="checkbox" name="tem_agenda"
+                       {% if not p or p.tem_agenda %}checked{% endif %} />
+                <span class="ptoggle-track"></span>
+              </label>
+            </div>
+
           </div>
         </div>
 

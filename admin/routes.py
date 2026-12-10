@@ -1813,6 +1813,7 @@ def _save_profissional(p):
     p.obs               = request.form.get('obs', '').strip()      or None
     p.perfil_acesso     = request.form.get('perfil_acesso', 'profissional')
     p.agendamento_online  = bool(request.form.get('agendamento_online'))
+    p.tem_agenda        = bool(request.form.get('tem_agenda'))
     p.ativo             = desired_ativo
     p.categorias        = cats
     uid = request.form.get('unidade_id', '')
@@ -2699,7 +2700,7 @@ def agenda():
         data_sel = date.fromisoformat(data_str)
     except ValueError:
         data_sel = date.today()
-    profissionais_ativos = tq(Profissional).filter_by(ativo=True).order_by(Profissional.nome).all()
+    profissionais_ativos = tq(Profissional).filter_by(ativo=True, tem_agenda=True).order_by(Profissional.nome).all()
     profissionais_ativos = _aplicar_ordem_colunas_agenda(
         profissionais_ativos, current_user.agenda_ordem_profissionais)
     servicos_ativos      = tq(Servico).filter_by(ativo=True).order_by(Servico.nome).all()
@@ -2775,6 +2776,7 @@ def _build_expedientes_para_data(data_sel):
     dow = data_sel.isoweekday() % 7  # 0=dom..6=sáb
     profs = tq(Profissional).filter(
         Profissional.ativo == True,
+        Profissional.tem_agenda == True,
         Profissional.expediente_id.isnot(None),
     ).all()
     result = []
