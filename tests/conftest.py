@@ -123,7 +123,7 @@ def make_booking_setup(empresa, nome_servico='Corte', preco=100, duracao_min=60)
     db.session.add(profissional)
     db.session.flush()
 
-    servico = Servico(nome=nome_servico, empresa_id=empresa.id, ativo=True, agendamento_online=True,
+    servico = Servico(nome=nome_servico, empresa_id=empresa.id, ativo=True,
                        exibir_preco_online=True, preco=preco,
                        duracao_horas=duracao_min // 60, duracao_minutos=duracao_min % 60)
     servico.profissionais_adicionais.append(profissional)

@@ -1560,7 +1560,6 @@ def _build_servico(s):
     s.recorrencia_dias  = _int('recorrencia_dias', 0)
     cat_id = request.form.get('categoria_id', '')
     s.categoria_id      = int(cat_id) if cat_id else None
-    s.agendamento_online  = bool(request.form.get('agendamento_online'))
     s.exibir_preco_online = bool(request.form.get('exibir_preco_online'))
     s.agendamentos_simult = bool(request.form.get('agendamentos_simult'))
     s.restricao_horario   = request.form.get('restricao_horario', 'sempre')

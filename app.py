@@ -87,6 +87,17 @@ def _safe_add_col(table, col, defn):
         pass
 
 
+def _safe_drop_col(table, col):
+    from sqlalchemy import inspect, text
+    try:
+        cols = {c['name'] for c in inspect(db.engine).get_columns(table)}
+        if col in cols:
+            with db.engine.begin() as conn:
+                conn.execute(text(f'ALTER TABLE {table} DROP COLUMN {col}'))
+    except Exception:
+        pass
+
+
 def _safe_widen_col(table, col, novo_tipo):
     """Alarga o tipo de uma coluna existente (ex: VARCHAR(50) -> VARCHAR(150)).
     Só necessário em Postgres — SQLite não aplica limite de tamanho a VARCHAR."""
@@ -669,6 +680,9 @@ with app.app_context():
     _safe_add_col('planos', 'destaque',
                   'BOOLEAN DEFAULT FALSE' if _pg else 'INTEGER DEFAULT 0')
     _safe_add_col('assinaturas', 'provider', "VARCHAR(20) DEFAULT 'stripe'")
+    # Agendamento online passou a depender só do toggle do profissional
+    # (Profissional.agendamento_online) — o gate por serviço foi removido.
+    _safe_drop_col('servicos', 'agendamento_online')
     _seed_unidades()
     _seed_formas_pagamento()
     _seed_empresa()

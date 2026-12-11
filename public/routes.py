@@ -43,7 +43,7 @@ def vitrine(slug):
     elif not empresa.tem_agendamento_online():
         motivo_indisponivel = 'plano'
     else:
-        servicos = tq(Servico).filter_by(ativo=True, agendamento_online=True).order_by(Servico.nome).all()
+        servicos = tq(Servico).filter_by(ativo=True).order_by(Servico.nome).all()
     return render_template('public/vitrine.html', empresa=empresa, servicos=servicos,
                             motivo_indisponivel=motivo_indisponivel)
 
@@ -52,7 +52,7 @@ def vitrine(slug):
 def agendar(slug, servico_id):
     if not _agendamento_online_disponivel(g.empresa):
         abort(404)
-    servico = tq(Servico).filter_by(id=servico_id, ativo=True, agendamento_online=True).first()
+    servico = tq(Servico).filter_by(id=servico_id, ativo=True).first()
     if not servico:
         abort(404)
 
@@ -75,7 +75,7 @@ def agendar(slug, servico_id):
 def slots_json(slug, servico_id):
     if not _agendamento_online_disponivel(g.empresa):
         abort(404)
-    servico = tq(Servico).filter_by(id=servico_id, ativo=True, agendamento_online=True).first()
+    servico = tq(Servico).filter_by(id=servico_id, ativo=True).first()
     if not servico:
         abort(404)
 
@@ -101,7 +101,7 @@ def slots_json(slug, servico_id):
 def agendar_submit(slug, servico_id):
     if not _agendamento_online_disponivel(g.empresa):
         abort(404)
-    servico = tq(Servico).filter_by(id=servico_id, ativo=True, agendamento_online=True).first()
+    servico = tq(Servico).filter_by(id=servico_id, ativo=True).first()
     if not servico:
         abort(404)
 
@@ -183,7 +183,7 @@ def servicos_json(slug):
     empresa = g.empresa
     nomes = []
     if empresa.is_ativa():
-        nomes = [s.nome for s in tq(Servico).filter_by(ativo=True, agendamento_online=True)
+        nomes = [s.nome for s in tq(Servico).filter_by(ativo=True)
                  .order_by(Servico.nome).all()]
     resp = jsonify(servicos=nomes)
     resp.headers['Access-Control-Allow-Origin'] = '*'

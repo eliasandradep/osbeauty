@@ -6,7 +6,7 @@ from .logging_ia import log_evento_ia
 
 
 def texto_servicos(empresa) -> str:
-    servicos = tq(Servico).filter_by(ativo=True, agendamento_online=True).order_by(Servico.nome).all()
+    servicos = tq(Servico).filter_by(ativo=True).order_by(Servico.nome).all()
     if not servicos:
         return 'No momento não temos serviços disponíveis para agendamento online.'
     linhas = ['Nossos serviços:']

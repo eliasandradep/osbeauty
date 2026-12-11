@@ -77,7 +77,7 @@ def _servicos_ativos(empresa_id):
 
 
 def _servicos_bookable(empresa_id):
-    return Servico.query.filter_by(empresa_id=empresa_id, ativo=True, agendamento_online=True) \
+    return Servico.query.filter_by(empresa_id=empresa_id, ativo=True) \
         .order_by(Servico.nome).all()
 
 

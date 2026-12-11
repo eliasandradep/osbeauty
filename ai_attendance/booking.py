@@ -22,7 +22,7 @@ def _normalizar(texto):
 
 
 def servicos_bookable(empresa):
-    return tq(Servico).filter_by(ativo=True, agendamento_online=True).order_by(Servico.nome).all()
+    return tq(Servico).filter_by(ativo=True).order_by(Servico.nome).all()
 
 
 def unidades_ativas(empresa):

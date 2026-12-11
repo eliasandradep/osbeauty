@@ -51,7 +51,7 @@ def _setup_duas_unidades(empresa):
         profissional_id=renata.id, unidade_id=sjc.id,
         data_inicio=date.today() - timedelta(days=5), data_fim=date.today() + timedelta(days=25)))
 
-    servico = Servico(nome='Mechas', empresa_id=empresa.id, ativo=True, agendamento_online=True,
+    servico = Servico(nome='Mechas', empresa_id=empresa.id, ativo=True,
                        exibir_preco_online=True, preco=680, duracao_horas=4, duracao_minutos=0)
     servico.profissionais_adicionais.extend([ana, renata])
     db.session.add(servico)
@@ -128,7 +128,7 @@ def test_bot_pula_pergunta_de_unidade_quando_so_ha_uma():
                          expediente_id=expediente.id, unidade_id=unidade.id)
     db.session.add(prof)
     db.session.flush()
-    servico = Servico(nome='Corte', empresa_id=empresa.id, ativo=True, agendamento_online=True,
+    servico = Servico(nome='Corte', empresa_id=empresa.id, ativo=True,
                        duracao_horas=1, duracao_minutos=0)
     servico.profissionais_adicionais.append(prof)
     db.session.add(servico)

@@ -648,7 +648,6 @@ class Servico(db.Model):
     comissao_tipo            = db.Column(db.String(1), default='%')
     recorrencia_dias         = db.Column(db.Integer,  default=0)
     categoria_id             = db.Column(db.Integer,  db.ForeignKey('categorias.id'))
-    agendamento_online       = db.Column(db.Boolean,  default=False)
     exibir_preco_online      = db.Column(db.Boolean,  default=False)
     agendamentos_simult      = db.Column(db.Boolean,  default=False)
     restricao_horario        = db.Column(db.String(20), default='sempre')

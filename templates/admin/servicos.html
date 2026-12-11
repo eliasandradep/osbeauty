@@ -40,7 +40,6 @@
           <th>Categoria</th>
           <th>Preço</th>
           <th>Duração</th>
-          <th>Online</th>
           <th>Status</th>
           <th style="width:44px">Ações</th>
         </tr>
@@ -52,13 +51,6 @@
           <td>{{ s.categoria.nome if s.categoria else '—' }}</td>
           <td>{% if s.preco %}R$ {{ '%.2f'|format(s.preco|float) }}{% else %}—{% endif %}</td>
           <td>{{ s.duracao_horas }}h {{ '%02d'|format(s.duracao_minutos) }}m</td>
-          <td>
-            {% if s.agendamento_online %}
-            <span class="badge badge--convertido">Sim</span>
-            {% else %}
-            <span class="badge badge--perdido">Não</span>
-            {% endif %}
-          </td>
           <td>
             {% if s.ativo %}<span class="badge badge--convertido">Ativo</span>
             {% else %}<span class="badge badge--perdido">Inativo</span>{% endif %}

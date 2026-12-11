@@ -64,7 +64,7 @@ def test_selecionar_agendar_horario_pelo_menu_nao_pula_pergunta_de_servico():
     empresa = make_empresa(plano='pro', atendimento_ia_ativo=True)
     integracao = make_integracao_whatsapp(empresa)
     servico1, prof1 = make_booking_setup(empresa, nome_servico='Botox Capilar Cabelo Curto')
-    servico2 = Servico(nome='Mechas', empresa_id=empresa.id, ativo=True, agendamento_online=True,
+    servico2 = Servico(nome='Mechas', empresa_id=empresa.id, ativo=True,
                         duracao_horas=1, duracao_minutos=0)
     servico2.profissionais_adicionais.append(prof1)
     db.session.add(servico2)
