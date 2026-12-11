@@ -55,6 +55,22 @@ def _filtro_inicial_do_html(body):
     return json.loads(m.group(1))
 
 
+def _usuario_profissional_id_do_html(body):
+    m = re.search(r'const USUARIO_PROFISSIONAL_ID = (null|\d+);', body)
+    assert m, 'USUARIO_PROFISSIONAL_ID não encontrado no HTML'
+    return json.loads(m.group(1))
+
+
+def _login_profissional(client, empresa, prof):
+    user = User(name='Profissional Teste', username=f'prof{prof.id}', email=f'prof{prof.id}@teste.com',
+                empresa_id=empresa.id, role='profissional', profissional_id=prof.id)
+    user.set_password('senha123')
+    db.session.add(user)
+    db.session.commit()
+    client.post('/admin/login', data={'email': user.email, 'password': 'senha123'}, follow_redirects=True)
+    return user
+
+
 def test_agenda_dados_sem_data_fim_mantem_comportamento_de_um_dia_so(client):
     empresa = make_empresa()
     _login_admin(client, empresa)
@@ -114,7 +130,7 @@ def test_filtro_mobile_default_antes_de_qualquer_preferencia_salva(client):
     resp = client.get('/admin/agenda')
     assert resp.status_code == 200
     filtro = _filtro_inicial_do_html(resp.data.decode('utf-8'))
-    assert filtro == {'tipo': 'dia', 'profissional_ids': []}
+    assert filtro == {'tipo': 'dia', 'profissional_ids': [], 'profissional_atual_id': None}
 
 
 def test_salvar_filtro_mobile_e_reabrir_agenda_traz_a_preferencia_salva(client):
@@ -160,6 +176,55 @@ def test_salvar_filtro_mobile_ignora_profissional_de_outra_empresa(client):
     db.session.refresh(user)
     salvo = json.loads(user.agenda_filtro_mobile)
     assert salvo['profissional_ids'] == [prof_proprio.id]
+
+
+def test_salvar_profissional_atual_e_reabrir_agenda_traz_a_preferencia_salva(client):
+    empresa = make_empresa()
+    _login_admin(client, empresa)
+    prof_a = _criar_profissional(empresa, 'Prof A')
+    prof_b = _criar_profissional(empresa, 'Prof B')
+
+    resp = client.post('/admin/agenda/filtro-mobile', json={
+        'tipo': 'dia', 'profissional_ids': [], 'profissional_atual_id': prof_b.id,
+    })
+    assert resp.status_code == 200
+
+    resp = client.get('/admin/agenda')
+    filtro = _filtro_inicial_do_html(resp.data.decode('utf-8'))
+    assert filtro['profissional_atual_id'] == prof_b.id
+
+
+def test_salvar_profissional_atual_de_outra_empresa_vira_none(client):
+    empresa = make_empresa()
+    outra_empresa = make_empresa(nome='Outra Empresa')
+    user = _login_admin(client, empresa)
+    prof_alheio = _criar_profissional(outra_empresa, 'Prof Alheio')
+
+    resp = client.post('/admin/agenda/filtro-mobile', json={
+        'tipo': 'dia', 'profissional_ids': [], 'profissional_atual_id': prof_alheio.id,
+    })
+    assert resp.status_code == 200
+    db.session.refresh(user)
+    salvo = json.loads(user.agenda_filtro_mobile)
+    assert salvo['profissional_atual_id'] is None
+
+
+def test_usuario_profissional_recebe_o_proprio_id_no_html(client):
+    empresa = make_empresa()
+    prof = _criar_profissional(empresa, 'Prof Logada')
+    _login_profissional(client, empresa, prof)
+
+    resp = client.get('/admin/agenda')
+    assert _usuario_profissional_id_do_html(resp.data.decode('utf-8')) == prof.id
+
+
+def test_usuario_nao_profissional_recebe_null_no_html(client):
+    empresa = make_empresa()
+    _login_admin(client, empresa)
+    _criar_profissional(empresa, 'Prof A')
+
+    resp = client.get('/admin/agenda')
+    assert _usuario_profissional_id_do_html(resp.data.decode('utf-8')) is None
 
 
 def test_agenda_html_traz_lista_de_profissionais_pro_js_mobile(client):

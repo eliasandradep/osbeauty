@@ -2741,8 +2741,8 @@ def _aplicar_ordem_colunas_agenda(profissionais, ordem_json):
 def _ler_filtro_mobile():
     """Lê o filtro da agenda mobile salvo pelo usuário logado (ver
     User.agenda_filtro_mobile). Sem preferência salva ainda, cai no padrão:
-    visão diária, todos os profissionais."""
-    default = {'tipo': 'dia', 'profissional_ids': []}
+    visão diária, todos os profissionais, nenhum "último selecionado"."""
+    default = {'tipo': 'dia', 'profissional_ids': [], 'profissional_atual_id': None}
     bruto = current_user.agenda_filtro_mobile
     if not bruto:
         return default
@@ -2758,7 +2758,10 @@ def _ler_filtro_mobile():
     ids = dado.get('profissional_ids')
     if not isinstance(ids, list) or not all(isinstance(i, int) for i in ids):
         ids = []
-    return {'tipo': tipo, 'profissional_ids': ids}
+    atual_id = dado.get('profissional_atual_id')
+    if not isinstance(atual_id, int):
+        atual_id = None
+    return {'tipo': tipo, 'profissional_ids': ids, 'profissional_atual_id': atual_id}
 
 
 @admin_bp.route('/agenda')
@@ -2797,6 +2800,7 @@ def agenda():
         unidades=unidades_ativas,
         formas=FORMA_PAGAMENTO,
         filtro_mobile=filtro_mobile,
+        usuario_profissional_id=current_user.profissional_id,
     )
 
 
@@ -2836,7 +2840,20 @@ def agenda_filtro_mobile_salvar():
         ids = []
     ids_validos = {p.id for p in tq(Profissional).filter(Profissional.id.in_(ids)).all()} if ids else set()
     ids_filtrados = [i for i in ids if i in ids_validos]
-    current_user.agenda_filtro_mobile = json.dumps({'tipo': tipo, 'profissional_ids': ids_filtrados})
+
+    atual_id = None
+    atual_bruto = body.get('profissional_atual_id')
+    if atual_bruto is not None:
+        try:
+            candidato = int(atual_bruto)
+        except (TypeError, ValueError):
+            candidato = None
+        if candidato is not None and tq(Profissional).filter_by(id=candidato).first():
+            atual_id = candidato
+
+    current_user.agenda_filtro_mobile = json.dumps({
+        'tipo': tipo, 'profissional_ids': ids_filtrados, 'profissional_atual_id': atual_id,
+    })
     db.session.commit()
     return jsonify({'ok': True})
 

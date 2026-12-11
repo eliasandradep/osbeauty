@@ -379,8 +379,12 @@ class User(db.Model, UserMixin):
     agenda_ordem_profissionais = db.Column(db.Text)
 
     # Filtro da agenda no mobile (JSON: {"tipo": "dia"|"semana"|"listagem",
-    # "profissional_ids": [ids]}), lembrado entre acessos — lista vazia
-    # de profissional_ids significa "todos".
+    # "profissional_ids": [ids], "profissional_atual_id": id|None}), lembrado
+    # entre acessos — lista vazia de profissional_ids significa "todos";
+    # profissional_atual_id é o último profissional individual selecionado
+    # nas visões Dia/Semana/Grade (serve de fallback quando quem está logado
+    # não é ela mesma uma profissional — nesse caso o JS sempre prioriza
+    # current_user.profissional_id, ver agmEscolherProfInicial).
     agenda_filtro_mobile = db.Column(db.Text)
 
     def set_password(self, password):

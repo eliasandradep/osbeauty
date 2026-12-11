@@ -1742,6 +1742,7 @@ const PROFS = {{ profissionais_json | tojson }};
 const FILTRO_MOBILE_URL = "{{ url_for('admin.agenda_filtro_mobile_salvar') }}";
 const AGENDA_LISTAGEM_URL = "{{ url_for('admin.agenda_listagem') }}";
 const FILTRO_INICIAL = {{ filtro_mobile | tojson }};
+const USUARIO_PROFISSIONAL_ID = {{ usuario_profissional_id | tojson }};
 
 function timeDiffMin(hi, hf) {
   var pi = hi.split(':'), pf = hf.split(':');
@@ -2908,10 +2909,23 @@ function _escH(s) {
   }
 
   function agmEscolherProfInicial() {
+    // Prioridade: 1) quem está logada, se ela mesma for profissional;
+    // 2) quem já estava ativo nesta sessão (não reseta ao só trocar o
+    // filtro de escopo); 3) o último selecionado salvo no servidor;
+    // 4) primeiro da lista disponível.
     var disponiveis = agmProfissionaisDisponiveis();
     if (!disponiveis.length) return null;
+    if (USUARIO_PROFISSIONAL_ID != null &&
+        disponiveis.some(function(p) { return p.id === USUARIO_PROFISSIONAL_ID; })) {
+      return USUARIO_PROFISSIONAL_ID;
+    }
     var atual = disponiveis.filter(function(p) { return p.id === agmEstado.profAtualId; });
-    return atual.length ? agmEstado.profAtualId : disponiveis[0].id;
+    if (atual.length) return agmEstado.profAtualId;
+    var salvo = FILTRO_INICIAL.profissional_atual_id;
+    if (salvo != null && disponiveis.some(function(p) { return p.id === salvo; })) {
+      return salvo;
+    }
+    return disponiveis[0].id;
   }
 
   function agmAvatarEl(el, p) {
@@ -3176,6 +3190,7 @@ function _escH(s) {
       row.appendChild(nomeDiv);
       row.addEventListener('click', function() {
         agmEstado.profAtualId = p.id;
+        agmSalvarFiltroServidor();
         agmFecharProfPicker();
         agmRenderAtual();
       });
@@ -3196,7 +3211,11 @@ function _escH(s) {
     fetch(FILTRO_MOBILE_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tipo: agmEstado.tipo, profissional_ids: agmEstado.profissionalIds }),
+      body: JSON.stringify({
+        tipo: agmEstado.tipo,
+        profissional_ids: agmEstado.profissionalIds,
+        profissional_atual_id: agmEstado.profAtualId,
+      }),
     }).catch(function() {});
   }
 
