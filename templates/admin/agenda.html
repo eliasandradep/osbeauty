@@ -525,7 +525,13 @@
 
         <div class="cmd-field">
           <label class="cmd-label">Cliente</label>
-          <input type="text" id="cmdNome" class="cmd-input" placeholder="Nome completo" />
+          <div style="display:flex;align-items:center;gap:.4rem">
+            <input type="text" id="cmdNome" class="cmd-input" placeholder="Nome completo" style="flex:1" />
+            <a id="cmdClienteLink" href="#" target="_blank" title="Abrir cadastro do cliente"
+               style="display:none;flex-shrink:0;color:var(--text-muted)">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+          </div>
         </div>
 
         <div class="cmd-field">
@@ -2517,6 +2523,13 @@ function _carregarCmdUI(data) {
   document.getElementById('cmdCodigo').value = data.codigo;
   document.getElementById('cmdData').value   = data.data;
   document.getElementById('cmdNome').value   = data.nome_cliente || '';
+  var cmdClienteLink = document.getElementById('cmdClienteLink');
+  if (_cmdClienteId) {
+    cmdClienteLink.href = '/admin/clientes/' + _cmdClienteId;
+    cmdClienteLink.style.display = '';
+  } else {
+    cmdClienteLink.style.display = 'none';
+  }
   document.getElementById('cmdResponsavel').value = data.profissional_nome || '';
   document.getElementById('cmdObs').value    = data.observacoes || '';
   document.getElementById('cmdDesconto').value = _cmdFmtInput(data.desconto);
